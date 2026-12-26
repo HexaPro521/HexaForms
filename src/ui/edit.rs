@@ -96,7 +96,7 @@ fn closed(app: &mut App, ui: &mut Ui, id: Id, number: usize) {
                     more.push("Only shown sometimes".into());
                 }
                 if app.doc.quiz && can_mark(&q.kind) {
-                    more.push(if q.right.is_empty() { "No right answer yet".into() } else { format!("{} points", q.points) });
+                    more.push(if q.right.is_empty() { "No right answer yet".into() } else { format!("{} point{}", q.points, if q.points == 1 { "" } else { "s" }) });
                 }
                 if !more.is_empty() {
                     ui.label(RichText::new(more.join("\n")).color(p.dim).size(12.5));
