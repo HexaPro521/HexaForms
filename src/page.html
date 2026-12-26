@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@TITLE@</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f4f4f5; --card: #fff; --text: #1f1f23; --dim: #5f5f68; --line: #d4d4d8; --on: #a61e42; --bad: #b42318 }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1b1b1d; --card: #262628; --text: #e4e4e7; --dim: #a1a1aa; --line: #4a4a50; --on: #ff8fa3; --bad: #ff8a80 } }
+  * { box-sizing: border-box }
+  body { margin: 0; background: linear-gradient(90deg, #FFB4A2, #B4234A) top / 100% 4px no-repeat var(--bg); color: var(--text); font: 16px/1.5 system-ui, "Segoe UI", sans-serif }
+  main { max-width: 640px; margin: 0 auto; padding: 28px 16px 60px }
+  h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.25 } h2 { margin: 26px 0 6px; font-size: 20px }
+  p { margin: 0 0 14px; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere }
+  fieldset { margin: 0 0 12px; padding: 16px; border: 0; border-radius: 10px; background: var(--card); min-width: 0 }
+  legend { float: left; width: 100%; padding: 0; margin-bottom: 8px; font-weight: 600; overflow-wrap: anywhere } legend + * { clear: both }
+  .must { color: var(--bad) } small { display: block; margin-bottom: 8px; color: var(--dim) }
+  input:not([type=radio],[type=checkbox]), textarea, select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: inherit; font: inherit }
+  textarea { min-height: 110px; resize: vertical }
+  label { display: flex; gap: 10px; align-items: center; min-height: 42px; overflow-wrap: anywhere } label input { width: 20px; height: 20px; flex: none; accent-color: var(--on) }
+  .row { display: flex; flex-wrap: wrap; gap: 6px } .row label { flex: 1 0 40px; justify-content: center; min-height: 44px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer }
+  .row input { position: absolute; opacity: 0; width: 1px; height: 1px } .row label:has(:checked) { background: #b4234a; border-color: #b4234a; color: #fff } .row label:has(:focus-visible), button:focus-visible { outline: 2px solid var(--on); outline-offset: 2px }
+  .stars { flex-wrap: nowrap } .stars label { flex: none; width: 44px; border: 0; font-size: 30px; line-height: 1; color: var(--line); background: none !important } .stars label.lit { color: #f0a020 }
+  .ends { display: flex; justify-content: space-between; gap: 12px; color: var(--dim); font-size: 14px }
+  .bad { margin: 8px 0 0; color: var(--bad) } .bad:empty { display: none } fieldset:has(.bad:not(:empty)) { box-shadow: inset 3px 0 0 var(--bad) }
+  button { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 7px; background: var(--line); color: var(--text); font: inherit; cursor: pointer } button.main { background: linear-gradient(90deg, #cf5a63, #B4234A); color: #fff; font-weight: 600 }
+  #end button { display: block; width: 100%; margin-bottom: 10px } [hidden] { display: none !important }
+  @media print { :root { --bg: #fff; --card: #fff; --text: #000; --dim: #333; --line: #888; color-scheme: light } body { background: none } button, .bad { display: none } main { padding: 0; max-width: none } fieldset { padding: 6px 0; break-inside: avoid } fieldset[hidden] { display: block !important } }
+</style>
+</head>
+<body>
+<main>
+<form id="form" novalidate></form>
+<section id="end" tabindex="-1" hidden></section>
+<noscript>This form needs JavaScript.</noscript>
+</main>
+<script type="application/json" id="data">@DATA@</script>
+<script>
+"use strict";
+// Made with HexaForms. Answers stay in this page until the person who fills it in sends or saves them.
+const d = JSON.parse(document.getElementById("data").textContent), form = document.getElementById("form"), end = document.getElementById("end");
+const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
+const values = {}, boxes = {};
+const all = (v) => v === undefined ? [] : Array.isArray(v) ? v : [v];
+const empty = (v) => all(v).every((t) => !t.trim());
+const store = "hexaforms-" + d.key;
+const num = (t) => { t = t.trim(); if (!t.includes(".")) t = t.replace(",", "."); return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) ? Number(t) : NaN; };
+
+function shown() {
+  const on = new Set();
+  for (const q of d.questions) {
+    const r = q.show, a = r && on.has(r.of) && !empty(values[r.of]) ? all(values[r.of]) : null;
+    if (!r || (r.is === "answered" ? a : r.is === "is" ? a?.includes(r.value) : !a?.includes(r.value))) on.add(q.id);
+  }
+  return d.questions.filter((q) => on.has(q.id));
+}
+function wrong(q) {
+  const v = values[q.id], k = q.kind;
+  if (empty(v)) return q.required && k.type !== "section" ? "Please answer this question." : "";
+  if (k.type === "email" && !/^[^\s@]+@[^\s@.][^\s@]*\.[^\s@.]+$/.test(v.trim())) return "This is not an e-mail address.";
+  if (k.type === "number") {
+    const n = num(v);
+    if (Number.isNaN(n)) return "Please enter a number.";
+    if (k.min != null && n < k.min) return `At least ${k.min}, please.`;
+    if (k.max != null && n > k.max) return `At most ${k.max}, please.`;
+  }
+  return "";
+}
+function changed(q, v) {
+  if (empty(v)) delete values[q.id]; else values[q.id] = v;
+  boxes[q.id].bad.textContent = "";
+  try { localStorage.setItem(store, JSON.stringify(values)); } catch { /* private window */ }
+  refresh();
+}
+function refresh() {
+  const on = new Set(shown().map((q) => q.id));
+  for (const q of d.questions) boxes[q.id].box.hidden = !on.has(q.id);
+}
+function field(q) {
+  const k = q.kind, name = "q" + q.id, was = values[q.id];
+  const line = (type, more = {}) => { const i = make("input", { type, value: was ?? "", ...more }); i.setAttribute("aria-label", q.text); i.oninput = () => changed(q, i.value); return i; };
+  if (k.type === "short") return [line("text")];
+  if (k.type === "email") return [line("email", { autocomplete: "email" })];
+  if (k.type === "number") return [line("text", { inputMode: "decimal" })];
+  if (k.type === "date") return [line("date")];
+  if (k.type === "long") { const t = make("textarea", { value: was ?? "" }); t.setAttribute("aria-label", q.text); t.oninput = () => changed(q, t.value); return [t]; }
+  if (k.type === "list") {
+    const s = make("select", {}, make("option", { value: "", textContent: "Please choose" }), ...k.options.map((o) => make("option", { value: o, textContent: o })));
+    s.setAttribute("aria-label", q.text); s.value = was ?? ""; s.onchange = () => changed(q, s.value); return [s];
+  }
+  if (k.type === "choice" || k.type === "many") {
+    const many = k.type === "many", type = many ? "checkbox" : "radio", picks = [], strange = all(was).find((t) => !k.options.includes(t));
+    const text = k.other && make("input", { type: "text", value: strange ?? "", hidden: strange === undefined, placeholder: "Please say what" });
+    const read = () => { const v = picks.filter((p) => p.input.checked).map((p) => p.other ? text.value : p.option).filter((t) => t.trim()); changed(q, many ? v : v[0] ?? ""); };
+    const row = (option, other) => { const input = make("input", { type, name, checked: other ? strange !== undefined : all(was).includes(option) }); picks.push({ input, option, other }); return make("label", {}, input, other ? "Something else" : option); };
+    const rows = k.options.map((o) => row(o)); if (k.other) rows.push(row("", true), text);
+    if (text) { text.setAttribute("aria-label", "Something else"); text.oninput = read; }
+    for (const p of picks) p.input.onchange = () => { if (text) { text.hidden = !picks.at(-1).input.checked; if (p.other && p.input.checked) text.focus(); } read(); };
+    return rows;
+  }
+  if (k.type === "scale" || k.type === "stars") {
+    const stars = k.type === "stars", from = stars ? 1 : k.from, to = stars ? k.n : k.to, row = make("div", { className: stars ? "row stars" : "row" });
+    const light = () => stars && [...row.children].forEach((l, i) => l.classList.toggle("lit", i < Number(values[q.id] ?? 0)));
+    for (let n = from; n <= to; n++) {
+      const i = make("input", { type: "radio", name, checked: was === String(n) }); i.setAttribute("aria-label", stars ? `${n} of ${to} stars` : String(n));
+      i.onchange = () => { changed(q, String(n)); light(); }; row.append(make("label", {}, i, stars ? "★" : String(n)));
+    }
+    light();
+    return k.low || k.high ? [row, make("div", { className: "ends" }, make("span", { textContent: k.low }), make("span", { textContent: k.high }))] : [row];
+  }
+  return [];
+}
+function draw() {
+  try { Object.assign(values, JSON.parse(localStorage.getItem(store) ?? "{}")); } catch { /* nothing stored */ }
+  form.append(make("h1", { textContent: d.title || "Form" }), make("p", { textContent: d.about }));
+  for (const q of d.questions) {
+    if (q.kind.type === "section") { const box = make("div", {}, make("h2", { textContent: q.text }), make("p", { textContent: q.help })); boxes[q.id] = { box, bad: make("i") }; form.append(box); continue; }
+    const bad = make("p", { className: "bad" }); bad.setAttribute("role", "alert");
+    const box = make("fieldset", {}, make("legend", {}, q.text, ...(q.required ? [make("span", { className: "must", textContent: " *", title: "Needs an answer" })] : [])), ...(q.help ? [make("small", { textContent: q.help })] : []), ...field(q), bad);
+    boxes[q.id] = { box, bad }; form.append(box);
+  }
+  form.append(make("button", { className: "main", textContent: "Done" }));
+  refresh();
+}
+form.onsubmit = (e) => {
+  e.preventDefault();
+  let first;
+  for (const q of shown()) { const t = wrong(q); boxes[q.id].bad.textContent = t; if (t) first ??= boxes[q.id].box; }
+  if (first) { first.scrollIntoView({ block: "center" }); first.querySelector("input, textarea, select")?.focus({ preventScroll: true }); } else finish();
+};
+function right(q) {
+  const v = all(values[q.id]), same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  if (q.kind.type === "many") return v.length === q.right.length && v.every((t) => q.right.includes(t));
+  return v.length > 0 && q.right.some((r) => q.kind.type === "number" ? Math.abs(num(r) - num(v[0])) < 1e-9 : same(r, v[0]));
+}
+function finish() {
+  const n = (x) => String(x).padStart(2, "0"), t = new Date(), on = shown().filter((q) => values[q.id] !== undefined);
+  const id = globalThis.crypto?.randomUUID?.() ?? t.getTime().toString(36) + Math.random().toString(36).slice(2);
+  const answer = JSON.stringify({ hexaforms: d.key, id, time: `${t.getFullYear()}-${n(t.getMonth() + 1)}-${n(t.getDate())} ${n(t.getHours())}:${n(t.getMinutes())}`, values: Object.fromEntries(on.map((q) => [q.id, values[q.id]])) });
+  const name = (d.title || "Form").replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 60) + " answer.txt", said = make("p");
+  said.setAttribute("role", "status");
+  const button = (text, main, run) => { const b = make("button", { type: "button", textContent: text, className: main ? "main" : "" }); b.onclick = run; return b; };
+  const parts = [make("h1", { textContent: d.title || "Form" }), make("p", { textContent: d.thanks })];
+  if (d.marks) {
+    const all = shown().filter((q) => q.right?.length), got = all.filter(right);
+    const sum = (l) => l.reduce((a, q) => a + q.points, 0);
+    parts.push(make("h2", { textContent: `${sum(got)} of ${sum(all)} points` }), ...all.map((q) => make("p", { textContent: `${right(q) ? "✓" : "✗"} ${q.text}${right(q) ? "" : ": " + q.right.join(q.kind.type === "many" ? ", " : " or ")}` })));
+  }
+  parts.push(make("p", { textContent: "Your answers are still only on this device. Send them to whoever gave you this form:" }));
+  const file = new File([answer], name, { type: "text/plain" });
+  let main = true;
+  const add = (text, run) => { parts.push(button(text, main, run)); main = false; };
+  if (d.mail) add("Send by e-mail", () => { location.href = `mailto:${encodeURIComponent(d.mail)}?subject=${encodeURIComponent(d.title || "Form")}&body=${encodeURIComponent(answer)}`; });
+  if (navigator.canShare?.({ files: [file] })) add("Share…", () => navigator.share({ files: [file], title: d.title }).catch(() => {}));
+  add("Save as a file", () => { const a = make("a", { href: URL.createObjectURL(file), download: name }); a.click(); said.textContent = "Saved to your downloads. Send that file."; });
+  add("Copy", () => { const done = () => { said.textContent = "Copied. Paste it into a message."; }; navigator.clipboard?.writeText(answer).then(done, () => { said.textContent = answer; }) ?? (said.textContent = answer); });
+  parts.push(said, button("Change my answers", false, () => { end.hidden = true; form.hidden = false; }), button("Fill in again", false, () => { try { localStorage.removeItem(store); } catch { /* nothing stored */ } location.reload(); }));
+  end.replaceChildren(...parts); form.hidden = true; end.hidden = false; scrollTo(0, 0); end.focus();
+}
+draw();
+</script>
+</body>
+</html>

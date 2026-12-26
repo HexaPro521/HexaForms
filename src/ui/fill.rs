@@ -1,0 +1,244 @@
+//! The form as people see it. Answers can also be given right here.
+
+use super::app::{App, Page};
+use super::{card, theme};
+use crate::logic;
+use crate::model::*;
+use eframe::egui::{self, Button, ComboBox, RichText, Sense, TextEdit, Ui, WidgetInfo, vec2};
+use hexa_ui::{FORMS, primary_sized};
+
+pub fn show(app: &mut App, ui: &mut Ui) {
+    let p = theme::get(ui.ctx());
+    let title = if app.doc.title.is_empty() { "Form without a title" } else { &app.doc.title };
+    ui.label(RichText::new(title).size(24.0).strong());
+    if let Some(v) = app.done.clone() {
+        return done(app, ui, &v);
+    }
+    if !app.doc.about.is_empty() {
+        ui.label(RichText::new(&app.doc.about).color(p.dim));
+    }
+    ui.add_space(8.0);
+    if app.doc.questions.is_empty() {
+        ui.label("There are no questions yet.");
+        if ui.button("Write questions").clicked() {
+            app.page = Page::Edit;
+        }
+        return;
+    }
+    let bad = if app.tried { logic::problems(&app.doc, &app.values) } else { vec![] };
+    let shown: Vec<Question> = logic::shown(&app.doc, &app.values).into_iter().cloned().collect();
+    for q in &shown {
+        if q.kind == Kind::Section {
+            ui.add_space(12.0);
+            ui.label(RichText::new(&q.text).size(18.0).strong());
+            if !q.help.is_empty() {
+                ui.label(RichText::new(&q.help).color(p.dim));
+            }
+            ui.add_space(4.0);
+            continue;
+        }
+        let wrong = bad.iter().find(|b| b.0 == q.id).map(|b| &b.1);
+        let r = card(ui, false, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(super::edit::title(q)).size(14.5).strong());
+                if q.required {
+                    ui.label(RichText::new("*").color(p.accent)).on_hover_text("Needs an answer");
+                }
+            });
+            if !q.help.is_empty() {
+                ui.label(RichText::new(&q.help).color(p.dim).size(12.5));
+            }
+            ui.add_space(2.0);
+            ui.push_id(q.id, |ui| ask(ui, q, &mut app.values));
+            if let Some(t) = wrong {
+                ui.label(RichText::new(t).color(ui.visuals().error_fg_color));
+            }
+        });
+        if app.reveal && bad.first().is_some_and(|b| b.0 == q.id) {
+            r.response.scroll_to_me(Some(egui::Align::Center));
+            app.reveal = false;
+        }
+    }
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if primary_sized(ui, &FORMS, "Done", vec2(110.0, 36.0)).clicked() {
+            app.reveal = !app.send();
+        }
+        if ui.add_enabled(!app.values.is_empty(), Button::new("Clear").min_size(vec2(0.0, 36.0))).clicked() {
+            app.start_over();
+        }
+    });
+}
+
+fn done(app: &mut App, ui: &mut Ui, v: &Values) {
+    let p = theme::get(ui.ctx());
+    ui.add_space(6.0);
+    if !app.doc.thanks.is_empty() {
+        ui.label(&app.doc.thanks);
+    }
+    if app.doc.quiz && app.doc.tell {
+        let (got, all) = logic::score(&app.doc, v);
+        ui.add_space(8.0);
+        ui.label(RichText::new(format!("{got} of {all} points")).size(20.0).strong());
+        for q in logic::shown(&app.doc, v).into_iter().filter(|q| logic::can_mark(&q.kind) && !q.right.is_empty()) {
+            let ok = logic::is_right(q, v.get(&q.id));
+            let how = if matches!(q.kind, Kind::Many { .. }) { ", " } else { " or " };
+            let t = if ok { format!("✔ {}", q.text) } else { format!("✖ {}: {}", q.text, q.right.join(how)) };
+            ui.label(RichText::new(t).color(if ok { p.text } else { p.dim }));
+        }
+    }
+    ui.add_space(12.0);
+    ui.horizontal_wrapped(|ui| {
+        if primary_sized(ui, &FORMS, "Fill in again", vec2(130.0, 36.0)).clicked() {
+            app.start_over();
+        }
+        if ui.add(Button::new("See the answers").min_size(vec2(0.0, 36.0))).clicked() {
+            app.start_over();
+            app.page = Page::Answers;
+        }
+    });
+}
+
+/// The place for one answer.
+fn ask(ui: &mut Ui, q: &Question, values: &mut Values) {
+    let was = values.get(&q.id).cloned();
+    let text = match &was {
+        Some(Value::Text(t)) => t.clone(),
+        _ => String::new(),
+    };
+    let mut now: Option<Value> = None;
+    match &q.kind {
+        Kind::Short | Kind::Email | Kind::Number { .. } | Kind::Date | Kind::Long => {
+            let mut t = text;
+            let long = q.kind == Kind::Long;
+            let e = if long { TextEdit::multiline(&mut t).desired_rows(4) } else { TextEdit::singleline(&mut t) };
+            let (hint, w) = match q.kind {
+                Kind::Date => ("2026-12-31", 160.0),
+                Kind::Number { .. } => ("", 160.0),
+                Kind::Email => ("name@example.org", f32::INFINITY),
+                _ => ("", f32::INFINITY),
+            };
+            let r = ui.add(e.hint_text(hint).desired_width(w).margin(vec2(8.0, 7.0)));
+            r.widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, true, &q.text));
+            if r.changed() {
+                now = Some(Value::Text(t));
+            }
+        }
+        Kind::List { options } => {
+            let mut t = text;
+            let old = t.clone();
+            let shown = if t.is_empty() { "Please choose" } else { &old };
+            let w = ui.available_width().min(320.0) - 10.0;
+            ComboBox::from_id_salt("list").width(w).truncate().selected_text(shown).show_ui(ui, |ui| {
+                ui.selectable_value(&mut t, String::new(), "Please choose");
+                for o in options {
+                    ui.selectable_value(&mut t, o.clone(), o);
+                }
+            });
+            if t != old {
+                now = Some(Value::Text(t));
+            }
+        }
+        Kind::Choice { options, other } => {
+            for o in options {
+                if ui.radio(text == *o, o.as_str()).clicked() {
+                    now = Some(Value::Text(o.clone()));
+                }
+            }
+            // A single space stands for "something else" that is not written yet.
+            let strange = !text.is_empty() && !options.contains(&text);
+            if *other {
+                if ui.radio(strange, "Something else").clicked() && !strange {
+                    now = Some(Value::Text(" ".into()));
+                }
+                if strange && let Some(t) = else_field(ui, &text) {
+                    now = Some(Value::Text(t));
+                }
+            }
+        }
+        Kind::Many { options, other } => {
+            let mut v = match was {
+                Some(Value::Many(v)) => v,
+                _ => vec![],
+            };
+            let old = v.clone();
+            for o in options {
+                let mut on = v.contains(o);
+                if ui.checkbox(&mut on, o.as_str()).changed() {
+                    if on { v.push(o.clone()) } else { v.retain(|t| t != o) }
+                }
+            }
+            if *other {
+                let strange = v.iter().position(|t| !options.contains(t));
+                let mut on = strange.is_some();
+                if ui.checkbox(&mut on, "Something else").changed() {
+                    match strange {
+                        Some(i) => drop(v.remove(i)),
+                        None => v.push(" ".into()),
+                    }
+                } else if let Some(i) = strange
+                    && let Some(t) = else_field(ui, &v[i].clone())
+                {
+                    v[i] = t;
+                }
+            }
+            if v != old {
+                // In the order of the form, not of the clicks.
+                v.sort_by_key(|t| options.iter().position(|o| o == t).unwrap_or(usize::MAX));
+                now = Some(Value::Many(v));
+            }
+        }
+        Kind::Scale { from, to, low, high } => {
+            let p = theme::get(ui.ctx());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+                for i in *from..=*to {
+                    let t = i.to_string();
+                    let on = text == t;
+                    let b = Button::selectable(on, &t).frame_when_inactive(true).min_size(vec2(38.0, 36.0));
+                    if ui.add(b).clicked() {
+                        now = Some(Value::Text(if on && !q.required { String::new() } else { t }));
+                    }
+                }
+            });
+            for (n, t) in [(from, low), (to, high)] {
+                if !t.is_empty() {
+                    ui.label(RichText::new(format!("{n}: {t}")).color(p.dim).size(12.5));
+                }
+            }
+        }
+        Kind::Stars { n } => {
+            let p = theme::get(ui.ctx());
+            let lit = text.parse().unwrap_or(0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for i in 1..=*n {
+                    let (r, resp) = ui.allocate_exact_size(vec2(36.0, 38.0), Sense::click());
+                    resp.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, i <= lit, format!("{i} of {n} stars")));
+                    let on = i <= lit;
+                    let line = if on || resp.hovered() || resp.has_focus() { theme::STAR } else { p.dim };
+                    theme::star(ui.painter(), r.center(), 13.0, on.then_some(theme::STAR), egui::Stroke::new(1.3, line));
+                    if resp.clicked() {
+                        now = Some(Value::Text(if i == lit && !q.required { String::new() } else { i.to_string() }));
+                    }
+                }
+            });
+        }
+        Kind::Section => {}
+    }
+    match now {
+        // Empty text goes away, but a space is "something else" that is being written.
+        Some(Value::Text(t)) if t.is_empty() => drop(values.remove(&q.id)),
+        Some(Value::Many(v)) if v.is_empty() => drop(values.remove(&q.id)),
+        Some(v) => drop(values.insert(q.id, v)),
+        None => {}
+    }
+}
+
+/// Returns the text when it was changed. It is never empty, so that the field stays.
+fn else_field(ui: &mut Ui, now: &str) -> Option<String> {
+    let mut t = now.trim_start().to_string();
+    let r = ui.add(TextEdit::singleline(&mut t).hint_text("Please say what").desired_width(f32::INFINITY).margin(vec2(8.0, 6.0)));
+    r.widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, true, "What else"));
+    r.changed().then(|| if t.is_empty() { " ".into() } else { t })
+}

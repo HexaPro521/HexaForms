@@ -1,0 +1,217 @@
+//! Uses the real program off-screen: with the mouse and the keys.
+//! Pictures are left in target/tmp/shots.
+
+use eframe::egui::{Event, Key, Modifiers, vec2};
+use eframe::egui::Role;
+use egui_kittest::{Harness, kittest::Queryable};
+use hexaforms::model::*;
+use hexaforms::ui::{Gui, app::App, app::Next, app::Page, dialogs::Dialog};
+use std::path::Path;
+
+type H = Harness<'static, Gui>;
+
+fn start() -> H {
+    let mut h = Harness::builder().with_step_dt(1.0 / 60.0).with_size(vec2(1280.0, 800.0)).wgpu().build_eframe(|cc| {
+        let mut app = App::new(None);
+        app.settings.motion = Some(false);
+        Gui::new(cc, app)
+    });
+    h.run_steps(4);
+    h
+}
+fn shot(h: &mut H, name: &str) {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("shots");
+    std::fs::create_dir_all(&d).unwrap();
+    h.render().unwrap().save(d.join(format!("{name}.png"))).unwrap();
+}
+fn app(h: &mut H) -> &mut App {
+    &mut h.state_mut().app
+}
+fn press(h: &mut H, name: &str) {
+    h.get_by_label(name).click();
+    h.run_steps(4);
+}
+fn write(h: &mut H, name: &str, t: &str) {
+    h.get_by_role_and_label(Role::TextInput, name).click();
+    h.run_steps(4);
+    h.event(Event::Text(t.into()));
+    h.run_steps(3);
+}
+fn key(h: &mut H, m: Modifiers, k: Key) {
+    h.key_press_modifiers(m, k);
+    h.run_steps(3);
+}
+fn text(t: &str) -> Value {
+    Value::Text(t.into())
+}
+
+#[test]
+fn writes_fills_in_and_adds_up() {
+    let mut h = start();
+    shot(&mut h, "empty");
+    write(&mut h, "Title of the form", "Lunch");
+    press(&mut h, "Add One choice");
+    // The new question is ready to be written.
+    h.event(Event::Text("What would you like?".into()));
+    h.run_steps(3);
+    assert_eq!(app(&mut h).doc.questions[0].text, "What would you like?");
+    press(&mut h, "Option 1");
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("Soup".into()));
+    h.run_steps(3);
+    press(&mut h, "Needs an answer");
+    press(&mut h, "Add Stars");
+    h.event(Event::Text("How hungry are you?".into()));
+    h.run_steps(3);
+    press(&mut h, "Only show sometimes");
+    shot(&mut h, "edit");
+    let d = app(&mut h).doc.clone();
+    assert_eq!(d.title, "Lunch");
+    assert_eq!(d.questions[1].show, Some(Rule { of: 1, is: Test::Is, value: "Soup".into() }));
+
+    press(&mut h, "Fill in");
+    assert!(h.query_by_label("3 of 5 stars").is_none());
+    press(&mut h, "Done");
+    assert!(app(&mut h).doc.answers.is_empty());
+    h.get_by_label("Please answer this question.");
+    press(&mut h, "Soup");
+    press(&mut h, "3 of 5 stars");
+    shot(&mut h, "fill");
+    press(&mut h, "Done");
+    shot(&mut h, "done");
+    assert_eq!(app(&mut h).doc.answers[0].values, Values::from([(1, text("Soup")), (2, text("3"))]));
+
+    press(&mut h, "Answers (1)");
+    h.get_by_label("Soup: 1  (100 %)");
+    shot(&mut h, "answers");
+    press(&mut h, "One by one");
+    press(&mut h, "Delete this answer");
+    assert!(app(&mut h).doc.answers.is_empty());
+    key(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(app(&mut h).doc.answers.len(), 1);
+}
+
+#[test]
+fn questions_move_and_come_back() {
+    let mut h = start();
+    app(&mut h).go(Next::Template(0));
+    h.run_steps(4);
+    let before = app(&mut h).doc.clone();
+    press(&mut h, "Edit: How many people?");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    press(&mut h, "Edit: How many people?");
+    press(&mut h, "Move up");
+    assert_eq!(app(&mut h).doc.questions[1].text, "How many people?");
+    assert_eq!(app(&mut h).doc.questions[1].show, None);
+    press(&mut h, "Duplicate");
+    assert_eq!(app(&mut h).doc.questions.len(), 6);
+    press(&mut h, "Delete");
+    press(&mut h, "Title of the form");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    for _ in 0..3 {
+        app(&mut h).undo(true);
+    }
+    assert_eq!(app(&mut h).doc, before);
+}
+
+#[test]
+fn something_else_can_be_written() {
+    let mut h = start();
+    h.set_size(vec2(1280.0, 1300.0));
+    app(&mut h).go(Next::Template(0));
+    app(&mut h).page = Page::Fill;
+    h.run_steps(4);
+    write(&mut h, "Your name", "Kim");
+    press(&mut h, "Yes");
+    write(&mut h, "How many people?", "12");
+    press(&mut h, "Something else");
+    write(&mut h, "What else", "Cake");
+    press(&mut h, "Salad");
+    press(&mut h, "Done");
+    h.get_by_label("At most 10, please.");
+    write(&mut h, "How many people?", "");
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("2".into()));
+    h.run_steps(3);
+    press(&mut h, "Done");
+    assert_eq!(app(&mut h).doc.answers[0].values[&4], Value::Many(vec!["Salad".into(), "Cake".into()]));
+}
+
+#[test]
+fn quiz_and_pasted_answers() {
+    let mut h = start();
+    app(&mut h).go(Next::Template(2));
+    h.run_steps(4);
+    press(&mut h, "Edit: Which ocean is the largest?");
+    shot(&mut h, "quiz");
+    let key = app(&mut h).doc.key.clone();
+    let t = format!(r#"Hi! {{"hexaforms":"{key}","id":"a","time":"2026-12-25 10:00","values":{{"1":"Pacific","2":["Neptune","Venus"],"3":"6","4":"everest"}}}}"#);
+    app(&mut h).dialog = Dialog::Paste(t);
+    h.run_steps(4);
+    shot(&mut h, "paste");
+    press(&mut h, "Add");
+    assert_eq!(app(&mut h).page, Page::Answers);
+    h.get_by_label("Average 3 of 4  ·  best 3  ·  lowest 3");
+    shot(&mut h, "quiz-answers");
+}
+
+#[test]
+fn files_are_saved_and_opened() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("files");
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("form.hexaforms");
+    let mut h = start();
+    app(&mut h).go(Next::Template(3));
+    app(&mut h).doc.title = "Changed".into();
+    h.run_steps(4);
+    assert!(app(&mut h).dirty());
+    assert!(app(&mut h).save_to(&p));
+    assert!(!app(&mut h).dirty());
+    let d = app(&mut h).doc.clone();
+    app(&mut h).go(Next::New);
+    // Answers in a text file go to the open form, which these do not belong to.
+    let t = dir.join("answer.txt");
+    std::fs::write(&t, format!(r#"{{"hexaforms":"{}","id":"z","time":"","values":{{"2":"Small box"}}}}"#, d.key)).unwrap();
+    app(&mut h).arrive(&t, true);
+    assert!(matches!(app(&mut h).dialog, Dialog::Message(_)));
+    app(&mut h).dialog = Dialog::None;
+    app(&mut h).arrive(&p, true);
+    assert_eq!(app(&mut h).doc, d);
+    app(&mut h).arrive(&t, true);
+    assert_eq!(app(&mut h).doc.answers.len(), 1);
+}
+
+#[test]
+fn phone() {
+    let mut h = start();
+    h.set_size(vec2(390.0, 800.0));
+    app(&mut h).go(Next::Template(1));
+    h.run_steps(4);
+    shot(&mut h, "phone");
+    press(&mut h, "Edit: What was good?");
+    shot(&mut h, "phone-edit");
+    for n in ["Move up", "Close", "Questions", "Fill in", "Answers (0)", "Add option", "Option 1"] {
+        let r = h.get_by_label(n).rect();
+        assert!(r.left() >= 0.0 && r.right() <= 390.0, "{n} sticks out: {r}");
+    }
+    press(&mut h, "Fill in");
+    shot(&mut h, "phone-fill");
+    press(&mut h, "Answers (0)");
+    shot(&mut h, "phone-answers");
+    app(&mut h).dialog = Dialog::Help;
+    h.run_steps(4);
+    shot(&mut h, "phone-help");
+}
+
+/// The pages that are sent to people, to try in a browser: target/tmp/pages.
+#[test]
+fn pages_are_written() {
+    for (name, make) in hexaforms::templates::ALL {
+        let mut d = make();
+        d.key = format!("key {name}");
+        d.mail = "you@example.org".into();
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pages").join(name.replace(' ', "-"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("index.html"), hexaforms::page::html(&d)).unwrap();
+    }
+}
