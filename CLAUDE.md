@@ -1,7 +1,7 @@
 # HexaForms
 
 HexaForms makes forms and quizzes, for Windows, Android and the browser, written in Rust with egui/eframe.
-It is one of thirteen Hexa apps that look and work alike. `README.md` says what it can do.
+It is one of the Hexa apps, which look and work alike. `README.md` says what it can do.
 
 ## Code
 - `model.rs`: questions and answers. `logic.rs`: which questions are shown, what is wrong, points, sums, tables, and
