@@ -35,3 +35,9 @@ see what they answered. There is no server and no account.
 
 `..\release.ps1 HexaForms` makes them; they go to `Releases\HexaForms\<version>`. `web/build.sh` builds the website into
 `dist/web`. The look is shared: change it in `Shared\hexa-ui`, then run `Shared\sync.ps1`.
+
+## Licence
+
+HexaForms is free and open source under the [BSD Zero Clause License](LICENSE): use it, change it, share it or sell it, for any
+purpose. Naming the author is welcome, but not needed. Libraries and fonts by other people keep their own licences, which are
+in [THIRD-PARTY.txt](THIRD-PARTY.txt); pass that file on with the app.
