@@ -93,6 +93,14 @@ fn all(app: &App, ui: &mut Ui) {
                     ui.label(format!("Average {}  ·  middle {}  ·  {} to {}", short(mean), short(middle), short(min), short(max)));
                     bars(ui, &b, n, &[]);
                 }
+                Sum::Table(rows) => {
+                    for (name, b) in rows {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(name).strong());
+                        let n = b.iter().map(|b| b.1).sum();
+                        bars(ui, &b, n, &[]);
+                    }
+                }
                 Sum::Texts(t) => {
                     // The newest first; the table has all of them.
                     for t in t.iter().rev().take(12) {

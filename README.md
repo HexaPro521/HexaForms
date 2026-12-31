@@ -9,7 +9,8 @@ see what they answered. There is no server and no account.
 ## What it does
 
 - **Questions**: short and long text, one choice, several choices, lists, numbers, dates, e-mail addresses, scales,
-  stars, and headings between them. They can need an answer, and can be shown only after a certain earlier answer.
+  stars, grids that judge several things with the same words, and headings between them. Options can come in another order for
+  everybody. Questions can need an answer, and can be shown only after a certain earlier answer.
 - **Quizzes**: right answers and points; people see their result at the end if you want.
 - **A web page for others**: one file that works on phones and computers, also without the internet. It checks the
   answers and hands them back by e-mail, by sharing, as a file or as copied text.

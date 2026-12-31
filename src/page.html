@@ -21,6 +21,7 @@
   label { display: flex; gap: 10px; align-items: center; min-height: 42px; overflow-wrap: anywhere } label input { width: 20px; height: 20px; flex: none; accent-color: var(--on) }
   .row { display: flex; flex-wrap: wrap; gap: 6px } .row label { flex: 1 0 40px; justify-content: center; min-height: 44px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer }
   .row input { position: absolute; opacity: 0; width: 1px; height: 1px } .row label:has(:checked) { background: #b4234a; border-color: #b4234a; color: #fff } .row label:has(:focus-visible), button:focus-visible { outline: 2px solid var(--on); outline-offset: 2px }
+  .grid label { padding: 0 12px } .grid + b, b.line { display: block; margin: 12px 0 6px; font-weight: 500; overflow-wrap: anywhere }
   .stars { flex-wrap: nowrap } .stars label { flex: none; width: 44px; border: 0; font-size: 30px; line-height: 1; color: var(--line); background: none !important } .stars label.lit { color: #f0a020 }
   .ends { display: flex; justify-content: space-between; gap: 12px; color: var(--dim); font-size: 14px }
   .bad { margin: 8px 0 0; color: var(--bad) } .bad:empty { display: none } fieldset:has(.bad:not(:empty)) { box-shadow: inset 3px 0 0 var(--bad) }
@@ -58,6 +59,7 @@ function shown() {
 function wrong(q) {
   const v = values[q.id], k = q.kind;
   if (empty(v)) return q.required && k.type !== "section" ? "Please answer this question." : "";
+  if (k.type === "grid") return q.required && k.rows.some((r) => r.trim() && !k.cols.some((c) => v.includes(`${r}: ${c}`))) ? "Please answer every line." : "";
   if (k.type === "email" && !/^[^\s@]+@[^\s@.][^\s@]*\.[^\s@.]+$/.test(v.trim())) return "This is not an e-mail address.";
   if (k.type === "number") {
     const n = num(v);
@@ -77,6 +79,11 @@ function refresh() {
   const on = new Set(shown().map((q) => q.id));
   for (const q of d.questions) boxes[q.id].box.hidden = !on.has(q.id);
 }
+function mixed(q) {
+  const o = [...q.kind.options];
+  if (q.shuffle) for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+  return o;
+}
 function field(q) {
   const k = q.kind, name = "q" + q.id, was = values[q.id];
   const line = (type, more = {}) => { const i = make("input", { type, value: was ?? "", ...more }); i.setAttribute("aria-label", q.text); i.oninput = () => changed(q, i.value); return i; };
@@ -86,18 +93,29 @@ function field(q) {
   if (k.type === "date") return [line("date")];
   if (k.type === "long") { const t = make("textarea", { value: was ?? "" }); t.setAttribute("aria-label", q.text); t.oninput = () => changed(q, t.value); return [t]; }
   if (k.type === "list") {
-    const s = make("select", {}, make("option", { value: "", textContent: "Please choose" }), ...k.options.map((o) => make("option", { value: o, textContent: o })));
+    const s = make("select", {}, make("option", { value: "", textContent: "Please choose" }), ...mixed(q).map((o) => make("option", { value: o, textContent: o })));
     s.setAttribute("aria-label", q.text); s.value = was ?? ""; s.onchange = () => changed(q, s.value); return [s];
   }
   if (k.type === "choice" || k.type === "many") {
     const many = k.type === "many", type = many ? "checkbox" : "radio", picks = [], strange = all(was).find((t) => !k.options.includes(t));
     const text = k.other && make("input", { type: "text", value: strange ?? "", hidden: strange === undefined, placeholder: "Please say what" });
-    const read = () => { const v = picks.filter((p) => p.input.checked).map((p) => p.other ? text.value : p.option).filter((t) => t.trim()); changed(q, many ? v : v[0] ?? ""); };
-    const row = (option, other) => { const input = make("input", { type, name, checked: other ? strange !== undefined : all(was).includes(option) }); picks.push({ input, option, other }); return make("label", {}, input, other ? "Something else" : option); };
-    const rows = k.options.map((o) => row(o)); if (k.other) rows.push(row("", true), text);
-    if (text) { text.setAttribute("aria-label", "Something else"); text.oninput = read; }
+    const read = () => { const v = picks.filter((p) => p.input.checked).map((p) => p.other ? text.value : p.option).filter((t) => t.trim()); const at = (t) => (k.options.indexOf(t) + 1) || 1e9; v.sort((a, b) => at(a) - at(b)); changed(q, many ? v : v[0] ?? ""); };
+    const row = (option, other) => { const input = make("input", { type, name, checked: other ? strange !== undefined : all(was).includes(option) }); picks.push({ input, option, other }); return make("label", {}, input, other ? q.other : option); };
+    const rows = mixed(q).map((o) => row(o)); if (k.other) rows.push(row("", true), text);
+    if (text) { text.setAttribute("aria-label", q.other); text.oninput = read; }
     for (const p of picks) p.input.onchange = () => { if (text) { text.hidden = !picks.at(-1).input.checked; if (p.other && p.input.checked) text.focus(); } read(); };
     return rows;
+  }
+  if (k.type === "grid") {
+    const picks = [], read = () => changed(q, picks.filter((p) => p.input.checked).map((p) => p.cell));
+    return k.rows.filter((r) => r.trim()).flatMap((r, i) => {
+      const row = make("div", { className: "row grid" }); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", r);
+      for (const c of k.cols) {
+        const cell = `${r}: ${c}`, input = make("input", { type: "radio", name: `${name}-${i}`, checked: all(was).includes(cell) });
+        input.setAttribute("aria-label", cell); input.onchange = read; picks.push({ input, cell }); row.append(make("label", {}, input, c));
+      }
+      return [make("b", { className: "line", textContent: r }), row];
+    });
   }
   if (k.type === "scale" || k.type === "stars") {
     const stars = k.type === "stars", from = stars ? 1 : k.from, to = stars ? k.n : k.to, row = make("div", { className: stars ? "row stars" : "row" });

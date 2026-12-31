@@ -138,6 +138,31 @@ fn something_else_can_be_written() {
 }
 
 #[test]
+fn grids_are_written_and_filled_in() {
+    let mut h = start();
+    press(&mut h, "Add Grid");
+    h.event(Event::Text("How was it?".into()));
+    h.run_steps(3);
+    press(&mut h, "Lines of the grid");
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("Food\nMusic".into()));
+    h.run_steps(3);
+    shot(&mut h, "grid-edit");
+    press(&mut h, "Needs an answer");
+    press(&mut h, "Fill in");
+    press(&mut h, "Food: Good");
+    press(&mut h, "Done");
+    h.get_by_label("Please answer every line.");
+    press(&mut h, "Music: Bad");
+    press(&mut h, "Food: Fair");
+    shot(&mut h, "grid-fill");
+    press(&mut h, "Done");
+    assert_eq!(app(&mut h).doc.answers[0].values[&1], Value::Many(vec!["Food: Fair".into(), "Music: Bad".into()]));
+    press(&mut h, "Answers (1)");
+    shot(&mut h, "grid-answers");
+}
+
+#[test]
 fn quiz_and_pasted_answers() {
     let mut h = start();
     app(&mut h).go(Next::Template(2));

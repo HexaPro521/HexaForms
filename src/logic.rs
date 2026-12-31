@@ -43,6 +43,11 @@ pub fn wrong(q: &Question, v: Option<&Value>) -> Option<String> {
     let Some(v) = v.filter(|v| !v.is_empty()) else {
         return (q.required && q.kind != Kind::Section).then(|| "Please answer this question.".into());
     };
+    if let (Kind::Grid { rows, cols }, true) = (&q.kind, q.required) {
+        let said = v.all();
+        let open = |r: &String| !r.trim().is_empty() && !cols.iter().any(|c| said.contains(&cell(r, c).as_str()));
+        return rows.iter().any(open).then(|| "Please answer every line.".into());
+    }
     let Value::Text(t) = v else { return None };
     match &q.kind {
         Kind::Email => {
@@ -98,7 +103,23 @@ pub enum Sum {
     /// How often each was chosen.
     Bars(Vec<(String, usize)>),
     Numbers { mean: f64, middle: f64, min: f64, max: f64, bars: Vec<(String, usize)> },
+    /// For each line of a grid, how often each column was chosen.
+    Table(Vec<(String, Vec<(String, usize)>)>),
     Texts(Vec<String>),
+}
+
+/// The options in the order in which one person sees them.
+pub fn order(q: &Question, options: &[String], person: u64) -> Vec<String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut o = options.to_vec();
+    if q.shuffle {
+        o.sort_by_key(|t| {
+            let mut h = DefaultHasher::new();
+            (t, q.id, person).hash(&mut h);
+            h.finish()
+        });
+    }
+    o
 }
 
 /// How many answered, and what they said.
@@ -121,13 +142,14 @@ pub fn sum(d: &Document, q: &Question) -> (usize, Sum) {
             let mut bars: Vec<_> = options.iter().map(|o| (o.clone(), count(o))).collect();
             let other = all.iter().flat_map(|v| v.all()).filter(|t| !options.iter().any(|o| o == t)).count();
             if other > 0 {
-                bars.push(("Something else".into(), other));
+                bars.push((q.other_name().into(), other));
             }
             Sum::Bars(bars)
         }
         Kind::Scale { from, to, .. } => numbers((*from..=*to).map(|i| (i.to_string(), count(&i.to_string()))).collect()),
         Kind::Stars { n } => numbers((1..=*n).map(|i| (i.to_string(), count(&i.to_string()))).collect()),
         Kind::Number { .. } => numbers(vec![]),
+        Kind::Grid { rows, cols } => Sum::Table(rows.iter().filter(|r| !r.trim().is_empty()).map(|r| (r.clone(), cols.iter().map(|c| (c.clone(), count(&cell(r, c)))).collect())).collect()),
         _ => Sum::Texts(texts()),
     };
     (all.len(), s)
@@ -143,7 +165,13 @@ pub fn csv(d: &Document) -> String {
     };
     let asked: Vec<&Question> = d.questions.iter().filter(|q| q.kind != Kind::Section).collect();
     let mut head = vec!["Time".to_string()];
-    head.extend(asked.iter().map(|q| cell(&q.text)));
+    // Each line of a grid gets its own column.
+    for q in &asked {
+        match &q.kind {
+            Kind::Grid { rows, .. } => head.extend(rows.iter().map(|r| cell(&format!("{}: {r}", q.text)))),
+            _ => head.push(cell(&q.text)),
+        }
+    }
     if d.quiz {
         head.push("Points".into());
     }
@@ -151,7 +179,16 @@ pub fn csv(d: &Document) -> String {
     let mut out = format!("\u{FEFF}{}\r\n", head.join(","));
     for a in &d.answers {
         let mut line = vec![cell(&a.time)];
-        line.extend(asked.iter().map(|q| a.values.get(&q.id).map_or(String::new(), |v| cell(&v.show()))));
+        for q in &asked {
+            let v = a.values.get(&q.id);
+            match &q.kind {
+                Kind::Grid { rows, cols } => {
+                    let said = v.map_or(vec![], |v| v.all());
+                    line.extend(rows.iter().map(|r| cols.iter().find(|c| said.contains(&crate::model::cell(r, c).as_str())).map_or(String::new(), |c| cell(c))));
+                }
+                _ => line.push(v.map_or(String::new(), |v| cell(&v.show()))),
+            }
+        }
         if d.quiz {
             line.push(score(d, &a.values).0.to_string());
         }
@@ -299,6 +336,34 @@ mod tests {
         let (n, Sum::Numbers { mean, middle, min, max, bars }) = sum(&d, &d.questions[0]) else { panic!() };
         assert_eq!((n, mean, middle, min, max), (4, 3.75, 4.5, 1.0, 5.0));
         assert_eq!(bars.iter().map(|b| b.1).collect::<Vec<_>>(), [1, 0, 0, 1, 2]);
+    }
+    #[test]
+    fn grids_are_checked_counted_and_renamed() {
+        let mut d = Document { key: "k".into(), ..Default::default() };
+        let q = d.add(Kind::Grid { rows: vec!["Food".into(), "Music".into()], cols: vec!["Bad".into(), "Good".into()] }, None);
+        d.questions[0].required = true;
+        d.questions[0].text = "How was it?".into();
+        let half = Values::from([(q, Value::Many(vec!["Food: Good".into()]))]);
+        assert_eq!(problems(&d, &half), [(q, "Please answer every line.".to_string())]);
+        d.questions[0].required = false;
+        assert!(problems(&d, &half).is_empty());
+        d.answers.push(Answer { id: "1".into(), time: "t".into(), values: half });
+        d.answers.push(Answer { id: "2".into(), time: "t".into(), values: Values::from([(q, Value::Many(vec!["Food: Good".into(), "Music: Bad".into()]))]) });
+        d.set_grid(q, vec!["Meals".into(), "Music".into()], vec!["Bad".into(), "Great".into()]);
+        let line = |r: &str, a: usize, b: usize| (r.to_string(), vec![("Bad".to_string(), a), ("Great".to_string(), b)]);
+        assert_eq!(sum(&d, &d.questions[0]).1, Sum::Table(vec![line("Meals", 0, 2), line("Music", 1, 0)]));
+        assert_eq!(csv(&d), "\u{FEFF}Time,How was it?: Meals,How was it?: Music\r\nt,Great,\r\nt,Great,Bad\r\n");
+    }
+    #[test]
+    fn the_order_changes_from_person_to_person() {
+        let mut q = Question { id: 3, ..Default::default() };
+        let o: Vec<String> = (0..6).map(|i| i.to_string()).collect();
+        assert_eq!(order(&q, &o, 1), o);
+        q.shuffle = true;
+        let all: std::collections::BTreeSet<_> = (0..20).map(|p| order(&q, &o, p)).collect();
+        assert!(all.len() > 10);
+        assert_eq!(order(&q, &o, 5), order(&q, &o, 5));
+        assert!(all.into_iter().all(|mut a| { a.sort(); a == o }));
     }
     #[test]
     fn renamed_options_keep_their_answers() {

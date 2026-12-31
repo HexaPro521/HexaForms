@@ -27,6 +27,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     let bad = if app.tried { logic::problems(&app.doc, &app.values) } else { vec![] };
     let shown: Vec<Question> = logic::shown(&app.doc, &app.values).into_iter().cloned().collect();
+    let person = app.doc.answers.len() as u64;
     for q in &shown {
         if q.kind == Kind::Section {
             ui.add_space(12.0);
@@ -49,7 +50,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 ui.label(RichText::new(&q.help).color(p.dim).size(12.5));
             }
             ui.add_space(2.0);
-            ui.push_id(q.id, |ui| ask(ui, q, &mut app.values));
+            ui.push_id(q.id, |ui| ask(ui, q, person, &mut app.values));
             if let Some(t) = wrong {
                 ui.label(RichText::new(t).color(ui.visuals().error_fg_color));
             }
@@ -100,7 +101,7 @@ fn done(app: &mut App, ui: &mut Ui, v: &Values) {
 }
 
 /// The place for one answer.
-fn ask(ui: &mut Ui, q: &Question, values: &mut Values) {
+fn ask(ui: &mut Ui, q: &Question, person: u64, values: &mut Values) {
     let was = values.get(&q.id).cloned();
     let text = match &was {
         Some(Value::Text(t)) => t.clone(),
@@ -131,8 +132,8 @@ fn ask(ui: &mut Ui, q: &Question, values: &mut Values) {
             let w = ui.available_width().min(320.0) - 10.0;
             ComboBox::from_id_salt("list").width(w).truncate().selected_text(shown).show_ui(ui, |ui| {
                 ui.selectable_value(&mut t, String::new(), "Please choose");
-                for o in options {
-                    ui.selectable_value(&mut t, o.clone(), o);
+                for o in logic::order(q, options, person) {
+                    ui.selectable_value(&mut t, o.clone(), &o);
                 }
             });
             if t != old {
@@ -140,7 +141,7 @@ fn ask(ui: &mut Ui, q: &Question, values: &mut Values) {
             }
         }
         Kind::Choice { options, other } => {
-            for o in options {
+            for o in &logic::order(q, options, person) {
                 if ui.radio(text == *o, o.as_str()).clicked() {
                     now = Some(Value::Text(o.clone()));
                 }
@@ -148,7 +149,7 @@ fn ask(ui: &mut Ui, q: &Question, values: &mut Values) {
             // A single space stands for "something else" that is not written yet.
             let strange = !text.is_empty() && !options.contains(&text);
             if *other {
-                if ui.radio(strange, "Something else").clicked() && !strange {
+                if ui.radio(strange, q.other_name()).clicked() && !strange {
                     now = Some(Value::Text(" ".into()));
                 }
                 if strange && let Some(t) = else_field(ui, &text) {
@@ -162,7 +163,7 @@ fn ask(ui: &mut Ui, q: &Question, values: &mut Values) {
                 _ => vec![],
             };
             let old = v.clone();
-            for o in options {
+            for o in &logic::order(q, options, person) {
                 let mut on = v.contains(o);
                 if ui.checkbox(&mut on, o.as_str()).changed() {
                     if on { v.push(o.clone()) } else { v.retain(|t| t != o) }
@@ -171,7 +172,7 @@ fn ask(ui: &mut Ui, q: &Question, values: &mut Values) {
             if *other {
                 let strange = v.iter().position(|t| !options.contains(t));
                 let mut on = strange.is_some();
-                if ui.checkbox(&mut on, "Something else").changed() {
+                if ui.checkbox(&mut on, q.other_name()).changed() {
                     match strange {
                         Some(i) => drop(v.remove(i)),
                         None => v.push(" ".into()),
@@ -223,6 +224,28 @@ fn ask(ui: &mut Ui, q: &Question, values: &mut Values) {
                     }
                 }
             });
+        }
+        Kind::Grid { rows, cols } => {
+            let old = was.as_ref().map_or(vec![], |v| v.all());
+            for r in rows.iter().filter(|r| !r.trim().is_empty()) {
+                ui.add_space(3.0);
+                ui.label(r);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
+                    for c in cols {
+                        let name = cell(r, c);
+                        let on = old.contains(&name.as_str());
+                        let b = ui.add(Button::selectable(on, c.as_str()).frame_when_inactive(true).min_size(vec2(44.0, 34.0)));
+                        b.widget_info(|| WidgetInfo::selected(egui::Role::RadioButton, true, on, &name));
+                        if b.clicked() {
+                            // One for each line, in the order of the lines.
+                            let said = |r: &String| cols.iter().map(|c| cell(r, c)).find(|t| old.contains(&t.as_str()));
+                            let v = rows.iter().filter_map(|x| if x == r { (!on || q.required).then(|| name.clone()) } else { said(x) }).collect();
+                            now = Some(Value::Many(v));
+                        }
+                    }
+                });
+            }
         }
         Kind::Section => {}
     }

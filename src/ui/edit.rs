@@ -92,6 +92,9 @@ fn closed(app: &mut App, ui: &mut Ui, id: Id, number: usize) {
                 if let Some(o) = q.kind.options() {
                     more.push(o.join("  ·  "));
                 }
+                if let Kind::Grid { rows, cols } = &q.kind {
+                    more.push(format!("{}\n{}", rows.join("  ·  "), cols.join("  ·  ")));
+                }
                 if q.show.is_some() {
                     more.push("Only shown sometimes".into());
                 }
@@ -224,10 +227,30 @@ fn details(app: &mut App, ui: &mut Ui, i: usize, id: Id) {
             if let Kind::Choice { other, .. } | Kind::Many { other, .. } = &mut q.kind {
                 ui.checkbox(other, "Allow something else");
             }
+            ui.checkbox(&mut q.shuffle, "Random order").on_hover_text("Everybody sees the options in another order");
         });
+        if matches!(q.kind, Kind::Choice { other: true, .. } | Kind::Many { other: true, .. }) {
+            field(ui, &mut q.other_text, "Something else (or your own words for it)", 1);
+        }
         let o = q.kind.options().unwrap();
         if o.iter().enumerate().any(|(k, t)| t.trim().is_empty() || o[..k].contains(t)) {
             ui.label(RichText::new("Each option needs its own text.").color(ui.visuals().warn_fg_color));
+        }
+        return;
+    }
+    if let Kind::Grid { rows, cols } = &q.kind {
+        let (mut r, mut c) = (rows.join("\n"), cols.join("\n"));
+        ui.label("What people judge, one in each line");
+        let a = field(ui, &mut r, "Lines of the grid", 3).changed();
+        ui.label("What they can choose, one in each line");
+        let b = field(ui, &mut c, "Columns of the grid", 3).changed();
+        if a || b {
+            let list = |t: &str| t.split('\n').map(String::from).collect::<Vec<_>>();
+            app.doc.set_grid(id, list(&r), list(&c));
+        }
+        let twice = |t: &str| t.split('\n').enumerate().any(|(i, x)| x.trim().is_empty() || t.split('\n').take(i).any(|y| y == x));
+        if twice(&r) || twice(&c) {
+            ui.label(RichText::new("Each line needs its own text.").color(ui.visuals().warn_fg_color));
         }
         return;
     }

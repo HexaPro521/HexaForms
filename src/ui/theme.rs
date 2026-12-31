@@ -68,6 +68,11 @@ pub fn sign(p: &Painter, r: Rect, name: &str, c: Color32) {
             p.circle_filled(at(10.0, 8.0), 2.6 * k, c);
         }
         "Stars" => star(p, r.center(), r.width() * 0.46, None, s),
+        "Grid" => {
+            line(&[(1.5, 2.5), (14.5, 2.5), (14.5, 13.5), (1.5, 13.5), (1.5, 2.5)]);
+            line(&[(1.5, 8.0), (14.5, 8.0)]);
+            line(&[(8.0, 2.5), (8.0, 13.5)]);
+        }
         "Section" => {
             line(&[(4.0, 2.5), (4.0, 13.5)]);
             line(&[(12.0, 2.5), (12.0, 13.5)]);

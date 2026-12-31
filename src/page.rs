@@ -14,7 +14,7 @@ pub fn html(d: &Document) -> String {
         .questions
         .iter()
         .map(|q| {
-            let mut v = json!({ "id": q.id, "text": q.text, "help": q.help, "required": q.required, "kind": q.kind, "show": q.show });
+            let mut v = json!({ "id": q.id, "text": q.text, "help": q.help, "required": q.required, "kind": q.kind, "show": q.show, "shuffle": q.shuffle, "other": q.other_name() });
             if marks && crate::logic::can_mark(&q.kind) {
                 v["right"] = json!(q.right);
                 v["points"] = json!(q.points);

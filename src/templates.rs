@@ -37,6 +37,7 @@ fn feedback() -> Document {
     ask(&mut d, "How do you like it overall?", true, Kind::Stars { n: 5 });
     ask(&mut d, "How likely are you to recommend us?", false, Kind::Scale { from: 0, to: 10, low: "Not at all".into(), high: "Very".into() });
     ask(&mut d, "What was good?", false, Kind::Many { options: many(&["Service", "Quality", "Price", "Speed"]), other: true });
+    ask(&mut d, "How good were these?", false, Kind::Grid { rows: many(&["Food", "Music", "Place"]), cols: many(&["Bad", "Fair", "Good"]) });
     ask(&mut d, "What could be better?", false, Kind::Long);
     let back = ask(&mut d, "May we write to you about it?", false, Kind::Choice { options: many(&["Yes", "No"]), other: false });
     ask(&mut d, "Your e-mail address", true, Kind::Email);

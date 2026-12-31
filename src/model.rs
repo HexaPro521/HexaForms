@@ -23,9 +23,11 @@ pub enum Kind {
     List { options: Vec<String> },
     Scale { from: i32, to: i32, low: String, high: String },
     Stars { n: i32 },
+    /// Several things, each judged with the same words.
+    Grid { rows: Vec<String>, cols: Vec<String> },
 }
 
-pub const KINDS: [&str; 11] = ["Short text", "Long text", "One choice", "Several choices", "List", "Number", "Date", "E-mail", "Scale", "Stars", "Section"];
+pub const KINDS: [&str; 12] = ["Short text", "Long text", "One choice", "Several choices", "List", "Number", "Date", "E-mail", "Scale", "Stars", "Grid", "Section"];
 
 impl Kind {
     pub fn new(name: &str) -> Kind {
@@ -40,6 +42,7 @@ impl Kind {
             "E-mail" => Kind::Email,
             "Scale" => Kind::Scale { from: 1, to: 5, low: String::new(), high: String::new() },
             "Stars" => Kind::Stars { n: 5 },
+            "Grid" => Kind::Grid { rows: vec!["Row 1".into(), "Row 2".into()], cols: ["Bad", "Fair", "Good"].map(String::from).to_vec() },
             "Section" => Kind::Section,
             _ => Kind::Short,
         }
@@ -57,6 +60,7 @@ impl Kind {
             Kind::List { .. } => "List",
             Kind::Scale { .. } => "Scale",
             Kind::Stars { .. } => "Stars",
+            Kind::Grid { .. } => "Grid",
         }
     }
     pub fn options(&self) -> Option<&Vec<String>> {
@@ -79,6 +83,11 @@ impl Kind {
         }
         k
     }
+}
+
+/// The answer to one line of a grid, as it is stored.
+pub fn cell(row: &str, col: &str) -> String {
+    format!("{row}: {col}")
 }
 
 /// When a question is shown.
@@ -110,10 +119,19 @@ pub struct Question {
     /// For quizzes: what is right, and what it is worth.
     pub right: Vec<String>,
     pub points: u32,
+    /// Everybody sees the options in another order.
+    pub shuffle: bool,
+    /// The name of the option for something else. Empty for the usual one.
+    pub other_text: String,
 }
 impl Default for Question {
     fn default() -> Self {
-        Question { id: 0, text: String::new(), help: String::new(), required: false, kind: Kind::Short, show: None, right: vec![], points: 1 }
+        Question { id: 0, text: String::new(), help: String::new(), required: false, kind: Kind::Short, show: None, right: vec![], points: 1, shuffle: false, other_text: String::new() }
+    }
+}
+impl Question {
+    pub fn other_name(&self) -> &str {
+        if self.other_text.trim().is_empty() { "Something else" } else { &self.other_text }
     }
 }
 
@@ -242,6 +260,29 @@ impl Document {
         }
         for r in self.questions.iter_mut().filter_map(|q| q.show.as_mut()).filter(|r| r.of == id && r.value == old) {
             r.value = to.into();
+        }
+    }
+    /// New lines and columns for a grid. Those that were only renamed keep their answers.
+    pub fn set_grid(&mut self, id: Id, rows: Vec<String>, cols: Vec<String>) {
+        let Some(q) = self.questions.iter_mut().find(|q| q.id == id) else { return };
+        let Kind::Grid { rows: r, cols: c } = &mut q.kind else { return };
+        let (old_r, old_c) = (std::mem::replace(r, rows.clone()), std::mem::replace(c, cols.clone()));
+        if old_r.len() != rows.len() || old_c.len() != cols.len() {
+            return;
+        }
+        let mut turned = BTreeMap::new();
+        for (a, x) in old_r.iter().zip(&rows) {
+            for (b, y) in old_c.iter().zip(&cols) {
+                turned.insert(cell(a, b), cell(x, y));
+            }
+        }
+        for a in &mut self.answers {
+            if let Some(Value::Many(v)) = a.values.get_mut(&id) {
+                v.iter_mut().for_each(|t| *t = turned.get(t).unwrap_or(t).clone());
+            }
+        }
+        for r in self.questions.iter_mut().filter_map(|q| q.show.as_mut()).filter(|r| r.of == id) {
+            r.value = turned.get(&r.value).unwrap_or(&r.value).clone();
         }
     }
     /// Refuses what would make trouble later. For files that come from outside.
