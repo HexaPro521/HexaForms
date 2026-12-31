@@ -16,6 +16,7 @@ see what they answered. There is no server and no account.
   answers and hands them back by e-mail, by sharing, as a file or as copied text.
 - **Answers**: add those files or paste the messages, or fill in the form in the program. Nothing is added twice.
   See them all together with bars and averages, or one by one, and save them as a table for HexaGrid.
+- **Pictures**: any question or heading can have one. Large ones are shrunk, so that the page stays small.
 - **Paper**: prints the form with all its questions.
 - **Files**: its own `.hexaforms`, with the answers inside. Undo for 200 steps; unsaved work is stored every
   30 seconds and offered after a crash.
@@ -24,7 +25,6 @@ see what they answered. There is no server and no account.
 
 - People have to send their answers back; the page does not send anything by itself.
 - If a quiz tells people their points, the right answers are inside the page and can be found by looking for them.
-- No pictures in questions.
 - A signature is a drawing or a typed name. It does not prove who made it.
 
 ## Tests

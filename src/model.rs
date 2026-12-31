@@ -1,5 +1,6 @@
 //! What a form is made of, and the answers to it.
 
+use crate::picture::Picture;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -146,12 +147,14 @@ pub struct Question {
     pub points: u32,
     /// Everybody sees the options in another order.
     pub shuffle: bool,
+    #[serde(skip_serializing_if = "Picture::is_empty")]
+    pub picture: Picture,
     /// The name of the option for something else. Empty for the usual one.
     pub other_text: String,
 }
 impl Default for Question {
     fn default() -> Self {
-        Question { id: 0, text: String::new(), help: String::new(), required: false, kind: Kind::Short, show: None, right: vec![], points: 1, shuffle: false, other_text: String::new() }
+        Question { id: 0, text: String::new(), help: String::new(), required: false, kind: Kind::Short, show: None, right: vec![], points: 1, shuffle: false, picture: Picture::default(), other_text: String::new() }
     }
 }
 impl Question {

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>@TITLE@</title>
 <style>
@@ -24,6 +24,7 @@
   .grid label { padding: 0 12px } .grid + b, b.line { display: block; margin: 12px 0 6px; font-weight: 500; overflow-wrap: anywhere }
   .stars { flex-wrap: nowrap } .stars label { flex: none; width: 44px; border: 0; font-size: 30px; line-height: 1; color: var(--line); background: none !important } .stars label.lit { color: #f0a020 }
   .ends { display: flex; justify-content: space-between; gap: 12px; color: var(--dim); font-size: 14px }
+  img { display: block; max-width: 100%; max-height: 460px; margin: 0 0 12px; border-radius: 7px }
   canvas { display: block; width: 100%; max-width: 480px; aspect-ratio: 3; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); touch-action: none; cursor: crosshair } .name { display: flex; gap: 8px }
   .bad { margin: 8px 0 0; color: var(--bad) } .bad:empty { display: none } fieldset:has(.bad:not(:empty)) { box-shadow: inset 3px 0 0 var(--bad) }
   button { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 7px; background: var(--line); color: var(--text); font: inherit; cursor: pointer } button.main { background: linear-gradient(90deg, #cf5a63, #B4234A); color: #fff; font-weight: 600 }
@@ -156,13 +157,14 @@ function sheet(q) {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint); setTimeout(paint);
   return [c, make("div", { className: "name" }, text, clear)];
 }
+const picture = (q) => q.picture ? [make("img", { src: q.picture, alt: "Picture for: " + q.text })] : [];
 function draw() {
   try { Object.assign(values, JSON.parse(localStorage.getItem(store) ?? "{}")); } catch { /* nothing stored */ }
   form.append(make("h1", { textContent: d.title || "Form" }), make("p", { textContent: d.about }));
   for (const q of d.questions) {
-    if (q.kind.type === "section") { const box = make("div", {}, make("h2", { textContent: q.text }), make("p", { textContent: q.help })); boxes[q.id] = { box, bad: make("i") }; form.append(box); continue; }
+    if (q.kind.type === "section") { const box = make("div", {}, make("h2", { textContent: q.text }), make("p", { textContent: q.help }), ...picture(q)); boxes[q.id] = { box, bad: make("i") }; form.append(box); continue; }
     const bad = make("p", { className: "bad" }); bad.setAttribute("role", "alert");
-    const box = make("fieldset", {}, make("legend", {}, q.text, ...(q.required ? [make("span", { className: "must", textContent: " *", title: "Needs an answer" })] : [])), ...(q.help ? [make("small", { textContent: q.help })] : []), ...field(q), bad);
+    const box = make("fieldset", {}, make("legend", {}, q.text, ...(q.required ? [make("span", { className: "must", textContent: " *", title: "Needs an answer" })] : [])), ...(q.help ? [make("small", { textContent: q.help })] : []), ...picture(q), ...field(q), bad);
     boxes[q.id] = { box, bad }; form.append(box);
   }
   form.append(make("button", { className: "main", textContent: "Done" }));

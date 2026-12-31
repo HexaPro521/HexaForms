@@ -1,5 +1,6 @@
 //! What the program knows and can do, without drawing it.
 
+use crate::picture::Picture;
 use super::dialogs::Dialog;
 #[cfg(not(target_arch = "wasm32"))]
 use super::recovery::Recovery;
@@ -49,6 +50,8 @@ struct State {
     doc: Document,
     rev: u64,
 }
+
+pub const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
 
 pub struct App {
     pub doc: Document,
@@ -332,8 +335,37 @@ impl App {
     }
     /// A file that was dropped or picked.
     pub fn arrive(&mut self, p: &Path, ask: bool) {
+        if PICTURES.contains(&io::extension(p).as_str()) {
+            return self.add_picture(p);
+        }
         // Answers are added to the open form, so nothing is lost.
         if ask && io::extension(p) == io::EXT { self.guard(Next::Open(Some(p.into()))) } else { self.open(p) }
+    }
+    /// Into the question that is being written.
+    pub fn add_picture(&mut self, p: &Path) {
+        let Some(id) = self.chosen else { return self.error("Open a question first, then add the picture to it.") };
+        #[cfg(target_arch = "wasm32")]
+        let bytes: Result<Vec<u8>, String> = Ok(web::take_file());
+        #[cfg(not(target_arch = "wasm32"))]
+        let bytes = std::fs::read(p).map_err(|e| e.to_string());
+        match bytes.and_then(|b| Picture::from_file(&b)) {
+            Ok(new) => {
+                if let Some(i) = self.doc.at(id) {
+                    self.doc.questions[i].picture = new;
+                }
+            }
+            Err(e) => self.error(format!("Cannot add {}.\n{e}", p.file_name().unwrap_or_default().to_string_lossy())),
+        }
+    }
+    pub fn ask_picture(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.pick = Some(".png,.jpg,.jpeg,.webp,.gif,.bmp");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(p) = rfd::FileDialog::new().add_filter("Pictures", &PICTURES).pick_file() {
+            self.add_picture(&p);
+        }
     }
     pub fn ask_open(&mut self) {
         #[cfg(target_arch = "wasm32")]
@@ -410,7 +442,7 @@ impl App {
         {
             let p = std::env::temp_dir().join(format!("HexaForms-print-{}.html", std::process::id()));
             // The page asks to be printed as soon as it is open.
-            match std::fs::write(&p, html.replacen("draw();\n</script>", "draw();\nprint();\n</script>", 1)) {
+            match std::fs::write(&p, html.replacen("draw();\n</script>", "draw();\nPromise.all([...document.images].map((i) => i.decode().catch(() => {}))).then(() => print());\n</script>", 1)) {
                 Ok(()) => {
                     let path = p.display().to_string().replace('\\', "/").replace(' ', "%20");
                     ctx.open_url(eframe::egui::OpenUrl::new_tab(format!("file:///{}", path.trim_start_matches('/'))));

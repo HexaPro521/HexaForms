@@ -95,6 +95,9 @@ fn closed(app: &mut App, ui: &mut Ui, id: Id, number: usize) {
                 if let Kind::Grid { rows, cols } = &q.kind {
                     more.push(format!("{}\n{}", rows.join("  ·  "), cols.join("  ·  ")));
                 }
+                if !q.picture.is_empty() {
+                    more.push("With a picture".into());
+                }
                 if q.show.is_some() {
                     more.push("Only shown sometimes".into());
                 }
@@ -132,6 +135,9 @@ fn open(app: &mut App, ui: &mut Ui, id: Id, i: usize, n: usize) {
             r.request_focus();
         }
         field(ui, &mut q.help, "More about it (optional)", 1);
+        super::fill::picture(ui, q, 160.0);
+        let has = !q.picture.is_empty();
+        let mut add = false;
         ui.horizontal_wrapped(|ui| {
             let mut kind = q.kind.name();
             ComboBox::from_id_salt("kind").width(140.0).selected_text(kind).show_ui(ui, |ui| {
@@ -148,7 +154,14 @@ fn open(app: &mut App, ui: &mut Ui, id: Id, i: usize, n: usize) {
             if q.kind != Kind::Section {
                 ui.checkbox(&mut q.required, "Needs an answer");
             }
+            add = ui.button(if has { "Change picture…" } else { "Add picture…" }).clicked();
+            if has && ui.button("Remove picture").clicked() {
+                q.picture = Default::default();
+            }
         });
+        if add {
+            app.ask_picture();
+        }
         ui.add_space(4.0);
         details(app, ui, i, id);
         if quiz && can_mark(&app.doc.questions[i].kind) {

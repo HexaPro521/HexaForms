@@ -288,3 +288,44 @@ fn pages_are_written() {
         std::fs::write(dir.join("index.html"), hexaforms::page::html(&d)).unwrap();
     }
 }
+
+#[test]
+fn a_question_gets_a_picture() {
+    let mut h = start();
+    let d = std::env::temp_dir().join(format!("hexaforms-picture-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let file = d.join("hills.png");
+    let i = image::RgbImage::from_fn(1600, 900, |x, y| {
+        let hill = 500.0 + 160.0 * (x as f32 / 260.0).sin();
+        image::Rgb(if y as f32 > hill { [60, 140, 80] } else { [120 + (y / 8) as u8, 180, 235] })
+    });
+    i.save(&file).unwrap();
+    // Without a question it says what to do.
+    app(&mut h).arrive(&file, true);
+    h.run_steps(3);
+    h.get_by_label_contains("Open a question first");
+    press(&mut h, "OK");
+    press(&mut h, "Add One choice");
+    h.event(Event::Text("What do you see?".into()));
+    h.run_steps(3);
+    app(&mut h).arrive(&file, true);
+    h.run_steps(4);
+    shot(&mut h, "picture_edit");
+    let p = app(&mut h).doc.questions[0].picture.clone();
+    assert!(!p.is_empty());
+    // It is saved, copied, and in the page once for each question.
+    let saved = hexaforms::io::encode(&app(&mut h).doc).unwrap();
+    assert_eq!(hexaforms::io::decode(&saved).unwrap().questions[0].picture, p);
+    press(&mut h, "Duplicate");
+    assert_eq!(hexaforms::page::html(&app(&mut h).doc).matches("data:image/jpeg;base64,").count(), 2);
+    let _ = std::fs::write(Path::new(env!("CARGO_TARGET_TMPDIR")).join("picture.html"), hexaforms::page::html(&app(&mut h).doc));
+    press(&mut h, "Remove picture");
+    assert!(app(&mut h).doc.questions[1].picture.is_empty() && !app(&mut h).doc.questions[0].picture.is_empty());
+    app(&mut h).page = Page::Fill;
+    h.set_size(vec2(390.0, 844.0));
+    h.run_steps(5);
+    let r = h.get_by_label("Picture for: What do you see?").rect();
+    assert!(r.left() >= 0.0 && r.right() <= 390.0 && r.width() > 300.0, "{r}");
+    shot(&mut h, "picture_phone");
+    std::fs::remove_dir_all(&d).unwrap();
+}

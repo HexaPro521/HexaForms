@@ -35,6 +35,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             if !q.help.is_empty() {
                 ui.label(RichText::new(&q.help).color(p.dim));
             }
+            picture(ui, q, 420.0);
             ui.add_space(4.0);
             continue;
         }
@@ -49,6 +50,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             if !q.help.is_empty() {
                 ui.label(RichText::new(&q.help).color(p.dim).size(12.5));
             }
+            picture(ui, q, 420.0);
             ui.add_space(2.0);
             ui.push_id(q.id, |ui| ask(ui, q, person, &mut app.values));
             if let Some(t) = wrong {
@@ -69,6 +71,33 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             app.start_over();
         }
     });
+}
+
+/// The picture of a question, not higher than `high`.
+pub fn picture(ui: &mut Ui, q: &Question, high: f32) {
+    if q.picture.is_empty() {
+        return;
+    }
+    type Kept = (crate::picture::Picture, Option<egui::TextureHandle>);
+    let id = egui::Id::unique(("picture", q.id));
+    let kept = ui.data(|d| d.get_temp::<Kept>(id)).filter(|k| k.0 == q.picture);
+    let (_, t) = kept.unwrap_or_else(|| {
+        let t = q.picture.pixels().map(|i| {
+            let i = egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i);
+            ui.ctx().load_texture("picture", i, egui::TextureOptions::LINEAR)
+        });
+        let k: Kept = (q.picture.clone(), t);
+        ui.data_mut(|d| d.insert_temp(id, k.clone()));
+        k
+    });
+    let Some(t) = t else { return drop(ui.label("This picture cannot be shown.")) };
+    let s = t.resolution_vec2();
+    let k = (ui.available_width() / s.x).min(high / s.y).min(1.0);
+    ui.add_space(2.0);
+    let (r, resp) = ui.allocate_exact_size(s * k, Sense::hover());
+    resp.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, format!("Picture for: {}", q.text)));
+    egui::Image::from_texture(&t).corner_radius(6).paint_at(ui, r);
+    ui.add_space(2.0);
 }
 
 fn done(app: &mut App, ui: &mut Ui, v: &Values) {

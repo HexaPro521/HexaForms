@@ -15,6 +15,9 @@ pub fn html(d: &Document) -> String {
         .iter()
         .map(|q| {
             let mut v = json!({ "id": q.id, "text": q.text, "help": q.help, "required": q.required, "kind": q.kind, "show": q.show, "shuffle": q.shuffle, "other": q.other_name() });
+            if !q.picture.is_empty() {
+                v["picture"] = json!(format!("data:image/jpeg;base64,{}", q.picture.0));
+            }
             if marks && crate::logic::can_mark(&q.kind) {
                 v["right"] = json!(q.right);
                 v["points"] = json!(q.points);
