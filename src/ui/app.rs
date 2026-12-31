@@ -64,6 +64,8 @@ pub struct App {
     pub values: Values,
     /// Whether what is wrong is shown yet.
     pub tried: bool,
+    /// The page of the form that is being filled in.
+    pub at: usize,
     /// Points and text after the form was filled in.
     pub done: Option<Values>,
     /// Answers: one by one instead of all together.
@@ -122,6 +124,7 @@ impl App {
             reveal: false,
             values: Values::new(),
             tried: false,
+            at: 0,
             done: None,
             single: None,
             undo: vec![],
@@ -255,7 +258,7 @@ impl App {
         true
     }
     pub fn start_over(&mut self) {
-        (self.values, self.tried, self.done) = (Values::new(), false, None);
+        (self.values, self.tried, self.done, self.at) = (Values::new(), false, None, 0);
     }
     pub fn collect(&mut self, text: &str) -> bool {
         match logic::collect(&mut self.doc, text) {

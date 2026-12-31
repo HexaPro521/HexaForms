@@ -48,6 +48,7 @@ fn quiz() -> Document {
     let mut d = Document { title: "Quiz: our planet".into(), about: "Four questions.".into(), thanks: "That was all.".into(), quiz: true, ..Default::default() };
     ask(&mut d, "Which ocean is the largest?", true, Kind::Choice { options: many(&["Atlantic", "Pacific", "Indian Ocean"]), other: false });
     right(&mut d, &["Pacific"]);
+    d.questions.last_mut().unwrap().why = "It covers about a third of the Earth.".into();
     ask(&mut d, "Which of these are planets?", true, Kind::Many { options: many(&["Venus", "The Moon", "Neptune"]), other: false });
     right(&mut d, &["Venus", "Neptune"]);
     ask(&mut d, "How many continents are there, counting Antarctica?", true, Kind::Number { min: None, max: None });
@@ -67,10 +68,12 @@ fn permission() -> Document {
     d
 }
 fn order() -> Document {
-    let mut d = Document { title: "Order".into(), about: "Tell us what you would like, and we get back to you.".into(), ..Default::default() };
+    let mut d = Document { title: "Order".into(), about: "Tell us what you would like, and we get back to you.".into(), pages: true, ..Default::default() };
     ask(&mut d, "Your order", false, Kind::Section);
-    ask(&mut d, "Product", true, Kind::List { options: many(&["Small box", "Medium box", "Large box"]) });
-    ask(&mut d, "How many?", true, Kind::Number { min: Some(1.0), max: Some(100.0) });
+    let some = || Kind::Number { min: Some(0.0), max: Some(100.0) };
+    let small = ask(&mut d, "How many small boxes? (8.50 each)", false, some());
+    let large = ask(&mut d, "How many large boxes? (12 each)", false, some());
+    ask(&mut d, "Together", false, Kind::Sum { of: vec![(small, 8.5), (large, 12.0)], unit: "€".into() });
     ask(&mut d, "When do you need it?", false, Kind::Date);
     ask(&mut d, "About you", false, Kind::Section);
     ask(&mut d, "Name", true, Kind::Short);

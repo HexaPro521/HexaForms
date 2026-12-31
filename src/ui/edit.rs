@@ -36,6 +36,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             field(ui, &mut app.doc.thanks, "Text at the end", 1);
             ui.label("Send answers by e-mail to (optional)");
             field(ui, &mut app.doc.mail, "E-mail address for answers", 1);
+            ui.checkbox(&mut app.doc.pages, "Each heading starts a new page").on_hover_text("People see a bar that shows how far they are");
             ui.checkbox(&mut app.doc.quiz, "This is a quiz with points");
             if app.doc.quiz {
                 ui.checkbox(&mut app.doc.tell, "Show people their points and what is right");
@@ -151,7 +152,7 @@ fn open(app: &mut App, ui: &mut Ui, id: Id, i: usize, n: usize) {
                     q.right.clear();
                 }
             }
-            if q.kind != Kind::Section {
+            if q.kind.asks() {
                 ui.checkbox(&mut q.required, "Needs an answer");
             }
             add = ui.button(if has { "Change picture…" } else { "Add picture…" }).clicked();
@@ -198,6 +199,9 @@ fn open(app: &mut App, ui: &mut Ui, id: Id, i: usize, n: usize) {
 /// What only this kind of question has.
 fn details(app: &mut App, ui: &mut Ui, i: usize, id: Id) {
     let p = theme::get(ui.ctx());
+    if let Kind::Sum { .. } = &app.doc.questions[i].kind {
+        return sum(&mut app.doc, ui, i);
+    }
     let q = &mut app.doc.questions[i];
     if let Some(options) = q.kind.options() {
         let texts = options.clone();
@@ -304,6 +308,34 @@ fn details(app: &mut App, ui: &mut Ui, i: usize, id: Id) {
     }
 }
 
+/// Which numbers a sum adds up, and what each is worth.
+fn sum(d: &mut Document, ui: &mut Ui, i: usize) {
+    let all: Vec<(Id, String)> = d.questions.iter().filter(|q| q.kind.counts()).map(|q| (q.id, title(q).to_string())).collect();
+    let dim = theme::get(ui.ctx()).dim;
+    let Kind::Sum { of, unit } = &mut d.questions[i].kind else { return };
+    if all.is_empty() {
+        ui.label(RichText::new("Adds up numbers. Add a number question first, such as how many of something.").color(dim));
+        return;
+    }
+    ui.label("Add up these, each times its price or 1");
+    for (id, name) in all {
+        ui.horizontal_wrapped(|ui| {
+            let at = of.iter().position(|x| x.0 == id);
+            if ui.checkbox(&mut at.is_some(), name.as_str()).clicked() {
+                match at {
+                    Some(k) => drop(of.remove(k)),
+                    None => of.push((id, 1.0)),
+                }
+            }
+            if let Some(x) = of.iter_mut().find(|x| x.0 == id) {
+                ui.label("times");
+                ui.add(DragValue::new(&mut x.1).speed(0.1).max_decimals(4)).widget_info(|| WidgetInfo::labeled(egui::Role::SpinButton, true, format!("Price for {name}")));
+            }
+        });
+    }
+    field(ui, unit, "Behind the sum, such as € (optional)", 1);
+}
+
 /// The right answer of a quiz question.
 fn marks(q: &mut Question, ui: &mut Ui) {
     ui.separator();
@@ -333,11 +365,12 @@ fn marks(q: &mut Question, ui: &mut Ui) {
             q.right = if t.is_empty() { vec![] } else { t.split('\n').map(String::from).collect() };
         }
     }
+    field(ui, &mut q.why, "Why it is right, shown at the end (optional)", 1);
 }
 
 /// When the question is shown.
 fn rule(d: &mut Document, ui: &mut Ui, i: usize) {
-    let before: Vec<(Id, String, Option<Vec<String>>)> = d.questions[..i].iter().filter(|q| q.kind != Kind::Section).map(|q| (q.id, title(q).to_string(), q.kind.options().cloned())).collect();
+    let before: Vec<(Id, String, Option<Vec<String>>)> = d.questions[..i].iter().filter(|q| q.kind.asks()).map(|q| (q.id, title(q).to_string(), q.kind.options().cloned())).collect();
     if before.is_empty() {
         return;
     }

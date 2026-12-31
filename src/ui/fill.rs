@@ -10,7 +10,7 @@ use hexa_ui::{FORMS, primary_sized};
 pub fn show(app: &mut App, ui: &mut Ui) {
     let p = theme::get(ui.ctx());
     let title = if app.doc.title.is_empty() { "Form without a title" } else { &app.doc.title };
-    ui.label(RichText::new(title).size(24.0).strong());
+    let top = ui.label(RichText::new(title).size(24.0).strong()).rect;
     if let Some(v) = app.done.clone() {
         return done(app, ui, &v);
     }
@@ -26,9 +26,17 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         return;
     }
     let bad = if app.tried { logic::problems(&app.doc, &app.values) } else { vec![] };
-    let shown: Vec<Question> = logic::shown(&app.doc, &app.values).into_iter().cloned().collect();
+    let pages: Vec<Vec<Question>> = logic::pages(&app.doc, &app.values).into_iter().map(|p| p.into_iter().cloned().collect()).collect();
+    let n = pages.len();
+    app.at = app.at.min(n - 1);
+    if n > 1 {
+        ui.add(egui::ProgressBar::new((app.at + 1) as f32 / n as f32).desired_height(6.0).fill(p.accent));
+        ui.label(RichText::new(format!("Page {} of {n}", app.at + 1)).color(p.dim).size(12.5));
+        ui.add_space(4.0);
+    }
+    let shown = &pages[app.at];
     let person = app.doc.answers.len() as u64;
-    for q in &shown {
+    for q in shown {
         if q.kind == Kind::Section {
             ui.add_space(12.0);
             ui.label(RichText::new(&q.text).size(18.0).strong());
@@ -52,6 +60,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
             picture(ui, q, 420.0);
             ui.add_space(2.0);
+            if let Kind::Sum { of, unit } = &q.kind {
+                ui.label(RichText::new(format!("{} {unit}", logic::amount(logic::total(&app.doc, &app.values, of)))).size(20.0).strong());
+                return;
+            }
             ui.push_id(q.id, |ui| ask(ui, q, person, &mut app.values));
             if let Some(t) = wrong {
                 ui.label(RichText::new(t).color(ui.visuals().error_fg_color));
@@ -64,8 +76,27 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if primary_sized(ui, &FORMS, "Done", vec2(110.0, 36.0)).clicked() {
-            app.reveal = !app.send();
+        let last = app.at + 1 == n;
+        let mut turn = None;
+        if app.at > 0 && ui.add(Button::new("Back").min_size(vec2(70.0, 36.0))).clicked() {
+            turn = Some(app.at - 1);
+        }
+        if primary_sized(ui, &FORMS, if last { "Done" } else { "Next" }, vec2(110.0, 36.0)).clicked() {
+            let bad = |p: &Vec<Question>| p.iter().any(|q| logic::wrong(q, app.values.get(&q.id)).is_some());
+            if last {
+                // Something may be missing on an earlier page.
+                let first = pages.iter().position(bad);
+                app.reveal = !app.send();
+                app.at = first.unwrap_or(0);
+            } else if bad(shown) {
+                (app.tried, app.reveal) = (true, true);
+            } else {
+                turn = Some(app.at + 1);
+            }
+        }
+        if let Some(to) = turn {
+            (app.at, app.tried) = (to, false);
+            ui.scroll_to_rect(top, Some(egui::Align::Min));
         }
         if ui.add_enabled(!app.values.is_empty(), Button::new("Clear").min_size(vec2(0.0, 36.0))).clicked() {
             app.start_over();
@@ -115,6 +146,9 @@ fn done(app: &mut App, ui: &mut Ui, v: &Values) {
             let how = if matches!(q.kind, Kind::Many { .. }) { ", " } else { " or " };
             let t = if ok { format!("✔ {}", q.text) } else { format!("✖ {}: {}", q.text, q.right.join(how)) };
             ui.label(RichText::new(t).color(if ok { p.text } else { p.dim }));
+            if !q.why.trim().is_empty() {
+                ui.label(RichText::new(&q.why).color(p.dim).size(12.5));
+            }
         }
     }
     ui.add_space(12.0);
@@ -345,7 +379,7 @@ fn ask(ui: &mut Ui, q: &Question, person: u64, values: &mut Values) {
                 }
             });
         }
-        Kind::Section => {}
+        Kind::Section | Kind::Sum { .. } => {}
     }
     match now {
         // Empty text goes away, but a space is "something else" that is being written.

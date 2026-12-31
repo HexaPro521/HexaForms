@@ -329,3 +329,40 @@ fn a_question_gets_a_picture() {
     shot(&mut h, "picture_phone");
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// The order form: a sum that is counted, two pages, and a stop where something is missing.
+#[test]
+fn an_order_has_pages_and_a_sum() {
+    let mut h = start();
+    app(&mut h).go(Next::Template(3));
+    h.run_steps(4);
+    press(&mut h, "Edit: Together");
+    shot(&mut h, "sum-edit");
+    press(&mut h, "Fill in");
+    let id = |h: &mut H, t: &str| app(h).doc.questions.iter().find(|q| q.text.starts_with(t)).unwrap().id;
+    let (small, large, sum, name) = (id(&mut h, "How many small"), id(&mut h, "How many large"), id(&mut h, "Together"), id(&mut h, "Name"));
+    app(&mut h).values.insert(small, text("3"));
+    app(&mut h).values.insert(large, text("200"));
+    h.run_steps(3);
+    press(&mut h, "Next");
+    assert_eq!(app(&mut h).at, 0);
+    h.get_by_label("At most 100, please.");
+    app(&mut h).values.insert(large, text("1"));
+    h.run_steps(3);
+    h.get_by_label("37.50 €");
+    shot(&mut h, "pages-1");
+    press(&mut h, "Next");
+    h.get_by_label("Page 2 of 2");
+    press(&mut h, "Done");
+    assert!(app(&mut h).done.is_none());
+    shot(&mut h, "pages-2");
+    app(&mut h).values.insert(name, text("Ann"));
+    press(&mut h, "Back");
+    h.get_by_label("37.50 €");
+    let (mail, how) = (id(&mut h, "E-mail"), id(&mut h, "How would"));
+    app(&mut h).values.insert(mail, text("a@b.org"));
+    app(&mut h).values.insert(how, text("I pick it up"));
+    press(&mut h, "Next");
+    press(&mut h, "Done");
+    assert_eq!(app(&mut h).doc.answers[0].values[&sum], text("37.50"));
+}

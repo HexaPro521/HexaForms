@@ -28,9 +28,11 @@ pub enum Kind {
     Grid { rows: Vec<String>, cols: Vec<String> },
     /// Drawn with a finger or the mouse, or a typed name.
     Signature,
+    /// Not asked but counted: number questions, each times something, such as a price.
+    Sum { of: Vec<(Id, f64)>, unit: String },
 }
 
-pub const KINDS: [&str; 13] = ["Short text", "Long text", "One choice", "Several choices", "List", "Number", "Date", "E-mail", "Scale", "Stars", "Grid", "Signature", "Section"];
+pub const KINDS: [&str; 14] = ["Short text", "Long text", "One choice", "Several choices", "List", "Number", "Date", "E-mail", "Scale", "Stars", "Grid", "Signature", "Sum", "Section"];
 
 impl Kind {
     pub fn new(name: &str) -> Kind {
@@ -47,6 +49,7 @@ impl Kind {
             "Stars" => Kind::Stars { n: 5 },
             "Grid" => Kind::Grid { rows: vec!["Row 1".into(), "Row 2".into()], cols: ["Bad", "Fair", "Good"].map(String::from).to_vec() },
             "Signature" => Kind::Signature,
+            "Sum" => Kind::Sum { of: vec![], unit: String::new() },
             "Section" => Kind::Section,
             _ => Kind::Short,
         }
@@ -66,7 +69,16 @@ impl Kind {
             Kind::Stars { .. } => "Stars",
             Kind::Grid { .. } => "Grid",
             Kind::Signature => "Signature",
+            Kind::Sum { .. } => "Sum",
         }
+    }
+    /// Whether people answer it.
+    pub fn asks(&self) -> bool {
+        !matches!(self, Kind::Section | Kind::Sum { .. })
+    }
+    /// Whether it can be part of a sum.
+    pub fn counts(&self) -> bool {
+        matches!(self, Kind::Number { .. } | Kind::Scale { .. } | Kind::Stars { .. })
     }
     pub fn options(&self) -> Option<&Vec<String>> {
         match self {
@@ -145,6 +157,8 @@ pub struct Question {
     /// For quizzes: what is right, and what it is worth.
     pub right: Vec<String>,
     pub points: u32,
+    /// Shown with the points after a quiz.
+    pub why: String,
     /// Everybody sees the options in another order.
     pub shuffle: bool,
     #[serde(skip_serializing_if = "Picture::is_empty")]
@@ -154,7 +168,7 @@ pub struct Question {
 }
 impl Default for Question {
     fn default() -> Self {
-        Question { id: 0, text: String::new(), help: String::new(), required: false, kind: Kind::Short, show: None, right: vec![], points: 1, shuffle: false, picture: Picture::default(), other_text: String::new() }
+        Question { id: 0, text: String::new(), help: String::new(), required: false, kind: Kind::Short, show: None, right: vec![], points: 1, why: String::new(), shuffle: false, picture: Picture::default(), other_text: String::new() }
     }
 }
 impl Question {
@@ -212,6 +226,8 @@ pub struct Document {
     pub quiz: bool,
     /// People see their points after a quiz.
     pub tell: bool,
+    /// Each heading starts a new page.
+    pub pages: bool,
     /// Where the web page offers to send answers.
     pub mail: String,
     pub questions: Vec<Question>,
@@ -220,7 +236,7 @@ pub struct Document {
 }
 impl Default for Document {
     fn default() -> Self {
-        Document { key: String::new(), title: String::new(), about: String::new(), thanks: "Thank you for your answers.".into(), quiz: false, tell: true, mail: String::new(), questions: vec![], answers: vec![], next: 1 }
+        Document { key: String::new(), title: String::new(), about: String::new(), thanks: "Thank you for your answers.".into(), quiz: false, tell: true, pages: false, mail: String::new(), questions: vec![], answers: vec![], next: 1 }
     }
 }
 
@@ -245,13 +261,18 @@ impl Document {
         self.mend();
     }
     /// Rules may only look at questions that come before.
+    /// Sums only know questions that are still there.
     pub fn mend(&mut self) {
+        let ids: Vec<Id> = self.questions.iter().map(|q| q.id).collect();
         let mut seen = vec![];
         for q in &mut self.questions {
             if q.show.as_ref().is_some_and(|r| !seen.contains(&r.of)) {
                 q.show = None;
             }
-            if q.kind != Kind::Section {
+            if let Kind::Sum { of, .. } = &mut q.kind {
+                of.retain(|(id, _)| ids.contains(id));
+            }
+            if q.kind.asks() {
                 seen.push(q.id);
             }
         }

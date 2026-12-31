@@ -21,11 +21,12 @@ pub fn html(d: &Document) -> String {
             if marks && crate::logic::can_mark(&q.kind) {
                 v["right"] = json!(q.right);
                 v["points"] = json!(q.points);
+                v["why"] = json!(q.why);
             }
             v
         })
         .collect();
-    let data = json!({ "key": d.key, "title": d.title, "about": d.about, "thanks": d.thanks, "mail": d.mail, "marks": marks, "questions": questions });
+    let data = json!({ "key": d.key, "title": d.title, "about": d.about, "thanks": d.thanks, "mail": d.mail, "marks": marks, "pages": d.pages, "questions": questions });
     // Nothing in the form can end the script element.
     let data = data.to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
     let title = if d.title.is_empty() { "Form" } else { &d.title };

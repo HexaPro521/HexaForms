@@ -26,10 +26,12 @@
   .ends { display: flex; justify-content: space-between; gap: 12px; color: var(--dim); font-size: 14px }
   img { display: block; max-width: 100%; max-height: 460px; margin: 0 0 12px; border-radius: 7px }
   canvas { display: block; width: 100%; max-width: 480px; aspect-ratio: 3; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); touch-action: none; cursor: crosshair } .name { display: flex; gap: 8px }
+  .sum { font-size: 24px; font-weight: 600; clear: both } .bar { height: 6px; margin: 0 0 6px; border-radius: 3px; background: var(--line); overflow: hidden } .bar i { display: block; height: 100%; background: linear-gradient(90deg, #cf5a63, #B4234A); transition: width .2s } #steps p { margin: 0 0 14px; font-size: 14px } .turn { display: flex; gap: 10px }
+  @media (prefers-reduced-motion: reduce) { .bar i { transition: none } }
   .bad { margin: 8px 0 0; color: var(--bad) } .bad:empty { display: none } fieldset:has(.bad:not(:empty)) { box-shadow: inset 3px 0 0 var(--bad) }
   button { min-height: 44px; padding: 10px 20px; border: 0; border-radius: 7px; background: var(--line); color: var(--text); font: inherit; cursor: pointer } button.main { background: linear-gradient(90deg, #cf5a63, #B4234A); color: #fff; font-weight: 600 }
   #end button { display: block; width: 100%; margin-bottom: 10px } [hidden] { display: none !important }
-  @media print { :root { --bg: #fff; --card: #fff; --text: #000; --dim: #333; --line: #888; color-scheme: light } body { background: none } button, .bad { display: none } main { padding: 0; max-width: none } fieldset { padding: 6px 0; break-inside: avoid } fieldset[hidden] { display: block !important } }
+  @media print { :root { --bg: #fff; --card: #fff; --text: #000; --dim: #333; --line: #888; color-scheme: light } body { background: none } button, .bad, #steps { display: none !important } main { padding: 0; max-width: none } fieldset { padding: 6px 0; break-inside: avoid } fieldset[hidden], .part[hidden] { display: block !important } }
 </style>
 </head>
 <body>
@@ -58,8 +60,18 @@ function shown() {
   }
   return d.questions.filter((q) => on.has(q.id));
 }
+// The questions as pages. Without pages all are on one.
+let at = 0;
+function pages() {
+  const out = [[]];
+  for (const q of shown()) { if (d.pages && q.kind.type === "section" && out.at(-1).length) out.push([]); out.at(-1).push(q); }
+  return out;
+}
+const total = (q) => { const on = new Map(shown().map((s) => [s.id, s.kind.type])); return q.kind.of.reduce((n, [id, times]) => n + (["number", "scale", "stars"].includes(on.get(id)) ? num(String(values[id] ?? "")) || 0 : 0) * times, 0); };
+const amount = (n) => { n = Math.round(n * 100) / 100 || 0; return Number.isInteger(n) ? String(n) : n.toFixed(2); };
 function wrong(q) {
   const v = values[q.id], k = q.kind;
+  if (k.type === "sum") return "";
   if (empty(v)) return q.required && k.type !== "section" ? "Please answer this question." : "";
   if (k.type === "grid") return q.required && k.rows.some((r) => r.trim() && !k.cols.some((c) => v.includes(`${r}: ${c}`))) ? "Please answer every line." : "";
   if (k.type === "email" && !/^[^\s@]+@[^\s@.][^\s@]*\.[^\s@.]+$/.test(v.trim())) return "This is not an e-mail address.";
@@ -81,9 +93,16 @@ function changed(q, v) {
   refresh();
 }
 function refresh() {
-  const on = new Set(shown().map((q) => q.id));
-  for (const q of d.questions) boxes[q.id].box.hidden = !on.has(q.id);
+  const p = pages(); at = Math.min(at, p.length - 1);
+  const on = new Set(p[at].map((q) => q.id));
+  for (const q of d.questions) { boxes[q.id].box.hidden = !on.has(q.id); if (q.kind.type === "sum") boxes[q.id].sum.textContent = `${amount(total(q))} ${q.kind.unit}`; }
+  steps.hidden = p.length < 2; steps.firstChild.firstChild.style.width = `${(at + 1) / p.length * 100}%`; steps.lastChild.textContent = `Page ${at + 1} of ${p.length}`;
+  back.hidden = at === 0; next.textContent = at + 1 < p.length ? "Next" : "Done";
 }
+function turn(to) { at = to; refresh(); steps.scrollIntoView({ block: "start" }); steps.focus({ preventScroll: true }); }
+const steps = make("div", { id: "steps", tabIndex: -1 }, make("div", { className: "bar" }, make("i")), make("p"));
+const back = make("button", { type: "button", textContent: "Back" }), next = make("button", { className: "main" });
+back.onclick = () => turn(at - 1);
 function mixed(q) {
   const o = [...q.kind.options];
   if (q.shuffle) for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
@@ -160,21 +179,27 @@ function sheet(q) {
 const picture = (q) => q.picture ? [make("img", { src: q.picture, alt: "Picture for: " + q.text })] : [];
 function draw() {
   try { Object.assign(values, JSON.parse(localStorage.getItem(store) ?? "{}")); } catch { /* nothing stored */ }
-  form.append(make("h1", { textContent: d.title || "Form" }), make("p", { textContent: d.about }));
+  form.append(make("h1", { textContent: d.title || "Form" }), make("p", { textContent: d.about }), steps);
   for (const q of d.questions) {
-    if (q.kind.type === "section") { const box = make("div", {}, make("h2", { textContent: q.text }), make("p", { textContent: q.help }), ...picture(q)); boxes[q.id] = { box, bad: make("i") }; form.append(box); continue; }
+    if (q.kind.type === "section") { const box = make("div", { className: "part" }, make("h2", { textContent: q.text }), make("p", { textContent: q.help }), ...picture(q)); boxes[q.id] = { box, bad: make("i") }; form.append(box); continue; }
+    if (q.kind.type === "sum") {
+      const sum = make("output", { className: "sum" }); sum.setAttribute("aria-label", q.text);
+      const box = make("fieldset", {}, make("legend", {}, q.text), ...(q.help ? [make("small", { textContent: q.help })] : []), ...picture(q), sum);
+      boxes[q.id] = { box, sum, bad: make("i") }; form.append(box); continue;
+    }
     const bad = make("p", { className: "bad" }); bad.setAttribute("role", "alert");
     const box = make("fieldset", {}, make("legend", {}, q.text, ...(q.required ? [make("span", { className: "must", textContent: " *", title: "Needs an answer" })] : [])), ...(q.help ? [make("small", { textContent: q.help })] : []), ...picture(q), ...field(q), bad);
     boxes[q.id] = { box, bad }; form.append(box);
   }
-  form.append(make("button", { className: "main", textContent: "Done" }));
+  form.append(make("div", { className: "turn" }, back, next));
   refresh();
 }
 form.onsubmit = (e) => {
   e.preventDefault();
   let first;
-  for (const q of shown()) { const t = wrong(q); boxes[q.id].bad.textContent = t; if (t) first ??= boxes[q.id].box; }
-  if (first) { first.scrollIntoView({ block: "center" }); first.querySelector("input, textarea, select")?.focus({ preventScroll: true }); } else finish();
+  const p = pages(), last = at + 1 >= p.length;
+  for (const [i, l] of p.entries()) if (last || i === at) for (const q of l) { const t = wrong(q); boxes[q.id].bad.textContent = t; if (t && !first) { first = boxes[q.id].box; if (i !== at) { at = i; refresh(); } } }
+  if (!first && !last) turn(at + 1); else if (first) { first.scrollIntoView({ block: "center" }); first.querySelector("input, textarea, select")?.focus({ preventScroll: true }); } else finish();
 };
 function right(q) {
   const v = all(values[q.id]), same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -182,9 +207,9 @@ function right(q) {
   return v.length > 0 && q.right.some((r) => q.kind.type === "number" ? Math.abs(num(r) - num(v[0])) < 1e-9 : same(r, v[0]));
 }
 function finish() {
-  const n = (x) => String(x).padStart(2, "0"), t = new Date(), on = shown().filter((q) => values[q.id] !== undefined);
+  const n = (x) => String(x).padStart(2, "0"), t = new Date(), on = shown().filter((q) => q.kind.type === "sum" || values[q.id] !== undefined);
   const id = globalThis.crypto?.randomUUID?.() ?? t.getTime().toString(36) + Math.random().toString(36).slice(2);
-  const answer = JSON.stringify({ hexaforms: d.key, id, time: `${t.getFullYear()}-${n(t.getMonth() + 1)}-${n(t.getDate())} ${n(t.getHours())}:${n(t.getMinutes())}`, values: Object.fromEntries(on.map((q) => [q.id, values[q.id]])) });
+  const answer = JSON.stringify({ hexaforms: d.key, id, time: `${t.getFullYear()}-${n(t.getMonth() + 1)}-${n(t.getDate())} ${n(t.getHours())}:${n(t.getMinutes())}`, values: Object.fromEntries(on.map((q) => [q.id, q.kind.type === "sum" ? amount(total(q)) : values[q.id]])) });
   const name = (d.title || "Form").replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 60) + " answer.txt", said = make("p");
   said.setAttribute("role", "status");
   const button = (text, main, run) => { const b = make("button", { type: "button", textContent: text, className: main ? "main" : "" }); b.onclick = run; return b; };
@@ -192,7 +217,7 @@ function finish() {
   if (d.marks) {
     const all = shown().filter((q) => q.right?.length), got = all.filter(right);
     const sum = (l) => l.reduce((a, q) => a + q.points, 0);
-    parts.push(make("h2", { textContent: `${sum(got)} of ${sum(all)} points` }), ...all.map((q) => make("p", { textContent: `${right(q) ? "✓" : "✗"} ${q.text}${right(q) ? "" : ": " + q.right.join(q.kind.type === "many" ? ", " : " or ")}` })));
+    parts.push(make("h2", { textContent: `${sum(got)} of ${sum(all)} points` }), ...all.map((q) => make("p", { textContent: `${right(q) ? "✓" : "✗"} ${q.text}${right(q) ? "" : ": " + q.right.join(q.kind.type === "many" ? ", " : " or ")}${q.why ? "\n" + q.why : ""}` })));
   }
   parts.push(make("p", { textContent: "Your answers are still only on this device. Send them to whoever gave you this form:" }));
   const file = new File([answer], name, { type: "text/plain" });

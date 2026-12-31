@@ -11,7 +11,9 @@ see what they answered. There is no server and no account.
 - **Questions**: short and long text, one choice, several choices, lists, numbers, dates, e-mail addresses, scales,
   stars, signatures, grids that judge several things with the same words, and headings between them. Options can come in another order for
   everybody. Questions can need an answer, and can be shown only after a certain earlier answer.
-- **Quizzes**: right answers and points; people see their result at the end if you want.
+- **Quizzes**: right answers, points and why something is right; people see their result at the end if you want.
+- **Sums**: numbers times a price are added up while people type, for orders.
+- **Pages**: each heading can start a new page, with a bar that shows how far people are.
 - **A web page for others**: one file that works on phones and computers, also without the internet. It checks the
   answers and hands them back by e-mail, by sharing, as a file or as copied text.
 - **Answers**: add those files or paste the messages, or fill in the form in the program. Nothing is added twice.

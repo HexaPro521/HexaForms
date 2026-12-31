@@ -34,6 +34,28 @@ pub fn number(t: &str) -> Option<f64> {
 pub fn date(t: &str) -> bool {
     t.len() == 10 && chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").is_ok()
 }
+/// The questions as pages. Without pages all are on one.
+pub fn pages<'a>(d: &'a Document, v: &Values) -> Vec<Vec<&'a Question>> {
+    let mut out: Vec<Vec<&Question>> = vec![vec![]];
+    for q in shown(d, v) {
+        if d.pages && q.kind == Kind::Section && !out.last().unwrap().is_empty() {
+            out.push(vec![]);
+        }
+        out.last_mut().unwrap().push(q);
+    }
+    out
+}
+/// What a sum comes to. Questions that are hidden or not answered are nothing.
+pub fn total(d: &Document, v: &Values, of: &[(Id, f64)]) -> f64 {
+    let on = shown(d, v);
+    let one = |(id, times): &(Id, f64)| on.iter().any(|q| q.id == *id && q.kind.counts()).then(|| number(&v.get(id)?.show())).flatten().unwrap_or(0.0) * times;
+    of.iter().map(one).sum()
+}
+/// Whole numbers as they are, others as prices are written.
+pub fn amount(n: f64) -> String {
+    let n = (n * 100.0).round() / 100.0;
+    if n.fract() == 0.0 { format!("{}", n + 0.0) } else { format!("{n:.2}") }
+}
 fn short(n: f64) -> String {
     format!("{}", (n * 100.0).round() / 100.0)
 }
@@ -41,7 +63,7 @@ fn short(n: f64) -> String {
 /// What is wrong with an answer.
 pub fn wrong(q: &Question, v: Option<&Value>) -> Option<String> {
     let Some(v) = v.filter(|v| !v.is_empty()) else {
-        return (q.required && q.kind != Kind::Section).then(|| "Please answer this question.".into());
+        return (q.required && q.kind.asks()).then(|| "Please answer this question.".into());
     };
     if let (Kind::Grid { rows, cols }, true) = (&q.kind, q.required) {
         let said = v.all();
@@ -71,7 +93,12 @@ pub fn problems(d: &Document, v: &Values) -> Vec<(Id, String)> {
 }
 /// Only the answers that count: to questions that are shown, and not empty.
 pub fn clean(d: &Document, v: &Values) -> Values {
-    shown(d, v).into_iter().filter_map(|q| Some((q.id, v.get(&q.id).filter(|a| !a.is_empty())?.clone()))).collect()
+    let one = |q: &Question| match &q.kind {
+        // Counted here, whatever a page says.
+        Kind::Sum { of, .. } => Some((q.id, Value::Text(amount(total(d, v, of))))),
+        _ => Some((q.id, v.get(&q.id).filter(|a| !a.is_empty())?.clone())),
+    };
+    shown(d, v).into_iter().filter_map(one).collect()
 }
 
 /// Whether this kind of question can have a right answer.
@@ -149,7 +176,7 @@ pub fn sum(d: &Document, q: &Question) -> (usize, Sum) {
         }
         Kind::Scale { from, to, .. } => numbers((*from..=*to).map(|i| (i.to_string(), count(&i.to_string()))).collect()),
         Kind::Stars { n } => numbers((1..=*n).map(|i| (i.to_string(), count(&i.to_string()))).collect()),
-        Kind::Number { .. } => numbers(vec![]),
+        Kind::Number { .. } | Kind::Sum { .. } => numbers(vec![]),
         Kind::Grid { rows, cols } => Sum::Table(rows.iter().filter(|r| !r.trim().is_empty()).map(|r| (r.clone(), cols.iter().map(|c| (c.clone(), count(&cell(r, c)))).collect())).collect()),
         _ => Sum::Texts(texts()),
     };
@@ -320,6 +347,29 @@ mod tests {
         assert_eq!(score(&d, &v), (1, 4));
         v.insert(c, Value::Many(vec!["x".into(), "y".into()]));
         assert_eq!(score(&d, &v), (4, 4));
+    }
+    #[test]
+    fn sums_and_pages() {
+        let (mut d, [a, b, _, e]) = form();
+        let s = d.add(Kind::Sum { of: vec![(b, 2.35), (e, 9.0)], unit: "€".into() }, None);
+        d.questions.last_mut().unwrap().required = true;
+        let mut v = Values::from([(a, text("Yes")), (b, text("3")), (s, text("1"))]);
+        assert_eq!(clean(&d, &v)[&s], text("7.05"));
+        assert!(problems(&d, &v).is_empty());
+        v.insert(b, text("4,0"));
+        assert_eq!(clean(&d, &v)[&s], text("9.40"));
+        // The number is hidden.
+        v.insert(a, text("No"));
+        assert_eq!(clean(&d, &v)[&s], text("0"));
+        d.add(Kind::Section, Some(a));
+        d.add(Kind::Section, Some(e));
+        assert_eq!(pages(&d, &v).len(), 1);
+        d.pages = true;
+        let p: Vec<usize> = pages(&d, &v).iter().map(Vec::len).collect();
+        assert_eq!(p, [1, 2, 2]);
+        d.remove(b);
+        assert_eq!(d.get(s).unwrap().kind, Kind::Sum { of: vec![(e, 9.0)], unit: "€".into() });
+        assert_eq!([0.1 + 0.2, 5.0, -0.001].map(amount), ["0.30", "5", "0"]);
     }
     #[test]
     fn answers_are_collected_once() {
