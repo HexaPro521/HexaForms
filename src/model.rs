@@ -25,9 +25,11 @@ pub enum Kind {
     Stars { n: i32 },
     /// Several things, each judged with the same words.
     Grid { rows: Vec<String>, cols: Vec<String> },
+    /// Drawn with a finger or the mouse, or a typed name.
+    Signature,
 }
 
-pub const KINDS: [&str; 12] = ["Short text", "Long text", "One choice", "Several choices", "List", "Number", "Date", "E-mail", "Scale", "Stars", "Grid", "Section"];
+pub const KINDS: [&str; 13] = ["Short text", "Long text", "One choice", "Several choices", "List", "Number", "Date", "E-mail", "Scale", "Stars", "Grid", "Signature", "Section"];
 
 impl Kind {
     pub fn new(name: &str) -> Kind {
@@ -43,6 +45,7 @@ impl Kind {
             "Scale" => Kind::Scale { from: 1, to: 5, low: String::new(), high: String::new() },
             "Stars" => Kind::Stars { n: 5 },
             "Grid" => Kind::Grid { rows: vec!["Row 1".into(), "Row 2".into()], cols: ["Bad", "Fair", "Good"].map(String::from).to_vec() },
+            "Signature" => Kind::Signature,
             "Section" => Kind::Section,
             _ => Kind::Short,
         }
@@ -61,6 +64,7 @@ impl Kind {
             Kind::Scale { .. } => "Scale",
             Kind::Stars { .. } => "Stars",
             Kind::Grid { .. } => "Grid",
+            Kind::Signature => "Signature",
         }
     }
     pub fn options(&self) -> Option<&Vec<String>> {
@@ -88,6 +92,27 @@ impl Kind {
 /// The answer to one line of a grid, as it is stored.
 pub fn cell(row: &str, col: &str) -> String {
     format!("{row}: {col}")
+}
+
+/// A signature is drawn on a sheet of this size.
+pub const SHEET: (u16, u16) = (300, 100);
+/// More is no signature, and would not fit into an e-mail.
+pub const MOST_POINTS: usize = 500;
+type Lines = Vec<Vec<(u16, u16)>>;
+/// A drawn signature as text: `ink:10,20 12,22;40,50 41,52`, where `;` lifts the pen.
+pub fn ink_text(lines: &Lines) -> String {
+    let line = |l: &Vec<(u16, u16)>| l.iter().map(|(x, y)| format!("{x},{y}")).collect::<Vec<_>>().join(" ");
+    if lines.is_empty() { String::new() } else { format!("ink:{}", lines.iter().map(line).collect::<Vec<_>>().join(";")) }
+}
+/// The lines of a drawn signature. None for a typed name, and for what is not whole.
+pub fn ink(t: &str) -> Option<Lines> {
+    let point = |p: &str| {
+        let (x, y) = p.split_once(',')?;
+        let p: (u16, u16) = (x.parse().ok()?, y.parse().ok()?);
+        (p.0 <= SHEET.0 && p.1 <= SHEET.1).then_some(p)
+    };
+    let lines: Lines = t.strip_prefix("ink:")?.split(';').map(|l| l.split(' ').map(point).collect()).collect::<Option<_>>()?;
+    (lines.iter().map(Vec::len).sum::<usize>() <= MOST_POINTS).then_some(lines)
 }
 
 /// When a question is shown.
@@ -155,6 +180,9 @@ impl Value {
         }
     }
     pub fn show(&self) -> String {
+        if let Value::Text(t) = self && t.starts_with("ink:") && ink(t).is_some() {
+            return "Signed by hand".into();
+        }
         self.all().join(", ")
     }
 }

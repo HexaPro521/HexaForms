@@ -60,6 +60,7 @@ pub fn wrong(q: &Question, v: Option<&Value>) -> Option<String> {
             Some(n) if max.is_some_and(|m| n > m) => Some(format!("At most {}, please.", short(max.unwrap()))),
             _ => None,
         },
+        Kind::Signature => (t.starts_with("ink:") && ink(t).is_none()).then(|| "Please sign again.".into()),
         Kind::Date => (!date(t.trim())).then(|| "Please enter a date such as 2026-12-31.".into()),
         _ => None,
     }
@@ -240,6 +241,25 @@ pub fn collect(d: &mut Document, text: &str) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signatures_are_lines_or_a_name() {
+        let mut d = Document::default();
+        let id = d.add(Kind::Signature, None);
+        d.questions[0].required = true;
+        let lines = vec![vec![(1, 2), (30, 40)], vec![(300, 100)]];
+        let t = ink_text(&lines);
+        assert_eq!((t.as_str(), ink(&t)), ("ink:1,2 30,40;300,100", Some(lines)));
+        for bad in ["ink:", "ink:1", "ink:1,2;", "ink:301,5", "ink:-1,5", "Ann"] {
+            assert!(ink(bad).is_none(), "{bad}");
+        }
+        let fails = |t: &str| wrong(&d.questions[0], Some(&Value::Text(t.into()))).is_some();
+        assert_eq!([t.as_str(), "Ann Lee", "ink:1", ""].map(fails), [false, false, true, true]);
+        assert_eq!(ink_text(&vec![]), "");
+        let answer = |t: &str| Answer { id: t.into(), time: String::new(), values: [(id, Value::Text(t.into()))].into() };
+        d.answers = vec![answer(&t), answer("Ann Lee")];
+        assert!(csv(&d).contains("Signed by hand") && csv(&d).contains("Ann Lee") && !csv(&d).contains("ink:"));
+    }
     use crate::templates;
 
     fn text(t: &str) -> Value {

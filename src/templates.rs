@@ -3,7 +3,7 @@
 use crate::model::*;
 
 type Make = fn() -> Document;
-pub const ALL: [(&str, Make); 4] = [("Event sign-up", event), ("Feedback", feedback), ("Quiz", quiz), ("Order", order)];
+pub const ALL: [(&str, Make); 5] = [("Event sign-up", event), ("Feedback", feedback), ("Quiz", quiz), ("Order", order), ("Permission slip", permission)];
 
 fn many(t: &[&str]) -> Vec<String> {
     t.iter().map(|t| t.to_string()).collect()
@@ -54,6 +54,16 @@ fn quiz() -> Document {
     right(&mut d, &["7"]);
     ask(&mut d, "What is the highest mountain above sea level?", true, Kind::Short);
     right(&mut d, &["Mount Everest", "Everest"]);
+    d
+}
+fn permission() -> Document {
+    let mut d = Document { title: "Permission slip".into(), about: "Please fill this in and sign it before the trip.".into(), ..Default::default() };
+    ask(&mut d, "Name of the child", true, Kind::Short);
+    ask(&mut d, "May your child come along?", true, Kind::Choice { options: many(&["Yes", "No"]), other: false });
+    ask(&mut d, "Allergies or medicine", false, Kind::Long);
+    ask(&mut d, "Phone number for emergencies", true, Kind::Short);
+    ask(&mut d, "Date", true, Kind::Date);
+    ask(&mut d, "Signature of a parent", true, Kind::Signature);
     d
 }
 fn order() -> Document {

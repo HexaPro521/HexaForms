@@ -228,6 +228,54 @@ fn phone() {
     shot(&mut h, "phone-help");
 }
 
+#[test]
+fn a_signature_is_drawn_or_typed() {
+    let mut h = start();
+    h.set_size(vec2(1280.0, 1300.0));
+    app(&mut h).go(Next::Template(4));
+    app(&mut h).page = Page::Fill;
+    h.run_steps(4);
+    let r = h.get_by_label("Signature of a parent: sign here").rect();
+    let button = |pos, pressed| Event::PointerButton { pos, button: eframe::egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    for line in [[(0.1, 0.6), (0.2, 0.2), (0.25, 0.7), (0.4, 0.4), (0.5, 0.7)], [(0.6, 0.3), (0.65, 0.6), (0.7, 0.4), (0.8, 0.65), (0.9, 0.4)]] {
+        let at = line.map(|(x, y)| r.min + r.size() * vec2(x, y));
+        h.event(Event::PointerMoved(at[0]));
+        h.event(button(at[0], true));
+        h.run_steps(1);
+        for p in &at[1..] {
+            h.event(Event::PointerMoved(*p));
+            h.run_steps(1);
+        }
+        h.event(button(at[4], false));
+        h.run_steps(2);
+    }
+    shot(&mut h, "signature");
+    let ink = |h: &mut H| match app(h).values.get(&6) {
+        Some(Value::Text(t)) => t.clone(),
+        _ => String::new(),
+    };
+    let lines = hexaforms::model::ink(&ink(&mut h)).unwrap();
+    assert_eq!((lines.len(), lines[0].len(), lines[0][0], lines[1][4]), (2, 5, (30, 60), (270, 40)));
+    // A typed name takes its place, and the other way round.
+    write(&mut h, "Signature of a parent: your name", "Kim Lee");
+    assert_eq!(ink(&mut h), "Kim Lee");
+    h.event(Event::PointerMoved(r.center()));
+    h.event(button(r.center(), true));
+    h.event(button(r.center(), false));
+    h.run_steps(3);
+    assert_eq!(ink(&mut h), "ink:150,50");
+    press(&mut h, "Clear signature");
+    assert_eq!(ink(&mut h), "");
+    app(&mut h).values.insert(6, text(&hexaforms::model::ink_text(&lines)));
+    let values = app(&mut h).values.clone();
+    app(&mut h).doc.answers.push(Answer { id: "a".into(), time: "2026-12-31 10:00".into(), values });
+    app(&mut h).page = Page::Answers;
+    app(&mut h).single = Some(0);
+    h.run_steps(3);
+    h.get_by_label("Signature");
+    shot(&mut h, "signature_answer");
+}
+
 /// The pages that are sent to people, to try in a browser: target/tmp/pages.
 #[test]
 fn pages_are_written() {

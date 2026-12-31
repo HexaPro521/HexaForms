@@ -9,7 +9,7 @@ see what they answered. There is no server and no account.
 ## What it does
 
 - **Questions**: short and long text, one choice, several choices, lists, numbers, dates, e-mail addresses, scales,
-  stars, grids that judge several things with the same words, and headings between them. Options can come in another order for
+  stars, signatures, grids that judge several things with the same words, and headings between them. Options can come in another order for
   everybody. Questions can need an answer, and can be shown only after a certain earlier answer.
 - **Quizzes**: right answers and points; people see their result at the end if you want.
 - **A web page for others**: one file that works on phones and computers, also without the internet. It checks the
@@ -24,7 +24,8 @@ see what they answered. There is no server and no account.
 
 - People have to send their answers back; the page does not send anything by itself.
 - If a quiz tells people their points, the right answers are inside the page and can be found by looking for them.
-- No pictures in questions and no signatures.
+- No pictures in questions.
+- A signature is a drawing or a typed name. It does not prove who made it.
 
 ## Tests
 

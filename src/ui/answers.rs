@@ -163,6 +163,13 @@ fn one(app: &mut App, ui: &mut Ui, i: usize) {
             ui.add_space(4.0);
             ui.label(RichText::new(super::edit::title(q)).color(p.dim).size(12.5));
             let mark = if app.doc.quiz && logic::can_mark(&q.kind) && !q.right.is_empty() { if logic::is_right(q, Some(v)) { "✔ " } else { "✖ " } } else { "" };
+            if let Value::Text(t) = v && let Some(lines) = ink(t) {
+                let w = ui.available_width().min(300.0);
+                let (r, resp) = ui.allocate_exact_size(vec2(w, w * SHEET.1 as f32 / SHEET.0 as f32), Sense::hover());
+                resp.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, "Signature"));
+                super::fill::paint_ink(ui.painter(), r, &lines, p.text);
+                continue;
+            }
             ui.label(RichText::new(format!("{mark}{}", v.show())).size(14.5));
         }
     });

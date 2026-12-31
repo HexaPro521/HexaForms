@@ -100,6 +100,58 @@ fn done(app: &mut App, ui: &mut Ui, v: &Values) {
     });
 }
 
+/// Paints a signature into a sheet.
+pub fn paint_ink(p: &egui::Painter, r: egui::Rect, lines: &[Vec<(u16, u16)>], c: egui::Color32) {
+    let k = r.width() / SHEET.0 as f32;
+    for l in lines {
+        let pts: Vec<egui::Pos2> = l.iter().map(|(x, y)| r.min + vec2(*x as f32, *y as f32) * k).collect();
+        match pts[..] {
+            [one] => drop(p.circle_filled(one, 1.4, c)),
+            _ => drop(p.add(egui::Shape::line(pts, egui::Stroke::new(2.2, c)))),
+        }
+    }
+}
+/// A sheet to sign on. Returns the signature when it has changed.
+fn sheet(ui: &mut Ui, q: &Question, mut lines: Vec<Vec<(u16, u16)>>) -> Option<String> {
+    let p = theme::get(ui.ctx());
+    let w = ui.available_width().min(480.0);
+    let (r, resp) = ui.allocate_exact_size(vec2(w, w * SHEET.1 as f32 / SHEET.0 as f32), Sense::click_and_drag());
+    resp.widget_info(|| WidgetInfo::labeled(egui::Role::Image, true, format!("{}: sign here", q.text)));
+    let resp = resp.on_hover_cursor(egui::CursorIcon::Crosshair);
+    ui.painter().rect(r, 7.0, ui.visuals().text_edit_bg_color(), egui::Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+    let foot = r.top() + r.height() * 0.78;
+    ui.painter().hline(r.left() + 16.0..=r.right() - 16.0, foot, egui::Stroke::new(1.0, p.line));
+    if lines.is_empty() {
+        ui.painter().text(egui::pos2(r.left() + 16.0, foot + 4.0), egui::Align2::LEFT_TOP, "Sign here", egui::FontId::proportional(12.0), p.dim);
+    }
+    paint_ink(ui.painter(), r, &lines, p.text);
+    let at = |v: egui::Pos2| {
+        let v = (v - r.min) * (SHEET.0 as f32 / r.width());
+        (v.x.round().clamp(0.0, SHEET.0 as f32) as u16, v.y.round().clamp(0.0, SHEET.1 as f32) as u16)
+    };
+    let here = resp.interact_pointer_pos().map(at)?;
+    let full = lines.iter().map(Vec::len).sum::<usize>() >= MOST_POINTS;
+    if full {
+        return None;
+    }
+    if resp.clicked() {
+        lines.push(vec![here]);
+    } else if resp.drag_started() {
+        // From where it was pressed, not from where it was seen to be a drag.
+        let from = ui.input(|i| i.pointer.press_origin()).map_or(here, at);
+        lines.push(if from == here { vec![here] } else { vec![from, here] });
+    } else if resp.dragged() && let Some(l) = lines.last_mut() {
+        // Steps this short cannot be seen.
+        if l.last().is_some_and(|b| b.0.abs_diff(here.0) + b.1.abs_diff(here.1) < 3) {
+            return None;
+        }
+        l.push(here);
+    } else {
+        return None;
+    }
+    Some(ink_text(&lines))
+}
+
 /// The place for one answer.
 fn ask(ui: &mut Ui, q: &Question, person: u64, values: &mut Values) {
     let was = values.get(&q.id).cloned();
@@ -246,6 +298,23 @@ fn ask(ui: &mut Ui, q: &Question, person: u64, values: &mut Values) {
                     }
                 });
             }
+        }
+        Kind::Signature => {
+            let lines = ink(&text);
+            if let Some(t) = sheet(ui, q, lines.clone().unwrap_or_default()) {
+                now = Some(Value::Text(t));
+            }
+            ui.horizontal(|ui| {
+                if ui.add_enabled(lines.is_some(), Button::new("Clear signature")).clicked() {
+                    now = Some(Value::Text(String::new()));
+                }
+                let mut t = if lines.is_some() { String::new() } else { text };
+                let r = ui.add(TextEdit::singleline(&mut t).hint_text("Or type your name").desired_width(f32::INFINITY).margin(vec2(8.0, 7.0)));
+                r.widget_info(|| WidgetInfo::labeled(egui::Role::TextInput, true, format!("{}: your name", q.text)));
+                if r.changed() {
+                    now = Some(Value::Text(t));
+                }
+            });
         }
         Kind::Section => {}
     }
